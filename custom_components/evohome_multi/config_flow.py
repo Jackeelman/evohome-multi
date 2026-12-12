@@ -8,7 +8,7 @@ from typing import Any
 
 import aiohttp
 import evohomeasync2 as ec2
-import voluptuous as vol
+import probatio as vol
 
 from homeassistant.config_entries import (
     ConfigEntry,
@@ -67,7 +67,7 @@ class EvohomeMultiConfigFlow(ConfigFlow, domain=DOMAIN):
         )
         client = ec2.EvohomeClient(token_manager)
         try:
-            await client.update(dont_update_status=True)
+            await client.setup()
         except ec2.BadUserCredentialsError:
             return "invalid_auth"
         except ec2.ApiRateLimitExceededError:

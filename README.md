@@ -43,6 +43,8 @@ data:
 
 ## Installeren
 
+Vereist Home Assistant 2026.12 of nieuwer (die gebruikt evohome-async 3.4).
+
 **Handmatig:** kopieer `custom_components/evohome_multi` naar `/config/custom_components/evohome_multi` en herstart Home Assistant.
 
 **Via HACS:** voeg deze repository in HACS toe als *Custom repository* (type Integratie) en installeer *Evohome Multi*. HACS kan alleen bij openbare repositories. Staat deze repository op privé, installeer dan handmatig.
@@ -75,7 +77,7 @@ Per locatie onder **Configureren**:
 ## Ontwikkelen
 
 ```bash
-pip install pytest-homeassistant-custom-component evohome-async
+pip install pytest-homeassistant-custom-component "evohome-async>=3.4.0"
 pytest
 ```
 

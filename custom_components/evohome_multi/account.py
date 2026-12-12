@@ -8,6 +8,7 @@ does not mean a second login at Honeywell.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 import hashlib
@@ -21,8 +22,10 @@ from evohomeasync.auth import (
     SZ_SESSION_ID_EXPIRES,
     AbstractSessionManager,
 )
+from evohomeasync.schemas import TccFailureCode
 import evohomeasync2 as ec2
-from evohomeasync2.auth import AbstractTokenManager
+from evohomeasync2.auth import CREDS_USER_PASSWORD, AbstractTokenManager
+from evohomeasync2.schemas.const import OAUTH_GRANT_TYPE, TccOAuthError
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -62,6 +65,23 @@ class TokenManager(AbstractTokenManager, AbstractSessionManager):
         self._store = token_store(hass, username)
         self._store_loaded = False
 
+    @property
+    def password(self) -> str:
+        """Return the password this manager logs in with."""
+        return self._secret
+
+    def _is_bad_credentials(self, data: Mapping[str, str], code: str | None) -> bool:
+        """Return True if a failed request (v1 or v2) was refused for the credentials.
+
+        Without this, only the v2 check would apply (it is first in the MRO).
+        """
+        if (
+            code == TccOAuthError.INVALID_GRANT
+            and data.get(OAUTH_GRANT_TYPE) == CREDS_USER_PASSWORD[OAUTH_GRANT_TYPE]
+        ):
+            return True
+        return code == TccFailureCode.EMAIL_OR_PASSWORD_INCORRECT
+
     async def get_access_token(self) -> str:
         """Return a valid access token, from the cache if it is still valid."""
         if not self._store_loaded:
@@ -77,21 +97,20 @@ class TokenManager(AbstractTokenManager, AbstractSessionManager):
     async def _load_cache(self) -> None:
         cache = await self._store.async_load() or {}
         self._store_loaded = True
-        if not cache or cache.get("username") != self._client_id:
+        if not cache or cache.get("username") != self.client_id:
             return
         try:
             if SZ_SESSION_ID in cache:
-                self._session_id = cache[SZ_SESSION_ID]
-                expires = cache.get(SZ_SESSION_ID_EXPIRES)
-                self._session_id_expires = (
-                    datetime.fromisoformat(expires)
-                    if expires
-                    else datetime.now(tz=UTC) + timedelta(minutes=15)
+                self.import_session_id(
+                    {
+                        SZ_SESSION_ID: cache[SZ_SESSION_ID],
+                        SZ_SESSION_ID_EXPIRES: cache.get(SZ_SESSION_ID_EXPIRES)
+                        or (datetime.now(tz=UTC) + timedelta(minutes=15)).isoformat(),
+                    }
                 )
-            self._import_access_token(cache)  # type: ignore[arg-type]
+            self.import_access_token(cache)  # type: ignore[arg-type]
         except (KeyError, TypeError, ValueError):
             _LOGGER.debug("Ignoring an unreadable token cache")
-            self.clear_access_token()
 
     async def save_access_token(self) -> None:
         """Save the access token, its expiry and the refresh token."""
@@ -102,11 +121,12 @@ class TokenManager(AbstractTokenManager, AbstractSessionManager):
         await self._save_cache()
 
     async def _save_cache(self) -> None:
-        cache: dict[str, Any] = {"username": self._client_id}
-        if self._access_token:
-            cache |= self._export_access_token()
-        if self._session_id:
-            cache |= self._export_session_id()
+        cache: dict[str, Any] = {
+            "username": self.client_id,
+            **self.export_access_token(),
+        }
+        if self.session_id:
+            cache |= self.export_session_id()
         await self._store.async_save(cache)
 
 
@@ -125,7 +145,7 @@ class EvoAccount:
     async def async_load_config(self) -> None:
         """Fetch the user info and the config of all locations (only once)."""
         async with self.lock:
-            await self.client.update(dont_update_status=True)
+            await self.client.setup()
 
     async def async_v1_temperatures(self, location_id: str) -> dict[str, float | None]:
         """Return the high-precision temperatures of a location.
@@ -136,12 +156,12 @@ class EvoAccount:
         async with self.lock:
             now = datetime.now(tz=UTC)
             if self._v1_updated is None or now - self._v1_updated > V1_TEMPS_MAX_AGE:
-                await self.client_v1.update()
+                await self.client_v1.get_status()
                 self._v1_updated = now
             location = self.client_v1.location_by_id.get(location_id)
-            if location is None:
+            if location is None or location.tcs is None:
                 return {}
-            return await location.get_temperatures(dont_update_status=True)
+            return await location.tcs.get_temperatures(dont_update_status=True)
 
 
 def async_get_account(
@@ -151,7 +171,7 @@ def async_get_account(
     accounts = hass.data.setdefault(ACCOUNTS_KEY, {})
     key = account_key(username)
     account = accounts.get(key)
-    if account is not None and account.token_manager._secret != password:  # noqa: SLF001
+    if account is not None and account.token_manager.password != password:
         # The password was changed (re-authentication): start afresh.
         account = None
     if account is None:

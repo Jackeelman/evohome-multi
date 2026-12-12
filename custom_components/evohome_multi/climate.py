@@ -7,14 +7,17 @@ automations keep working after the switch.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from enum import StrEnum
 import logging
+import re
 from typing import Any
 
 import evohomeasync2 as evo
-from evohomeasync2.const import SZ_CAN_BE_TEMPORARY, SZ_SYSTEM_MODE, SZ_TIMING_MODE
-from evohomeasync2.schemas.const import (
-    S2_DURATION,
-    S2_PERIOD,
+from evohomeasync2.const import (
+    SZ_SINCE,
+    SZ_SYSTEM_MODE,
+    SZ_TIME_UNTIL,
+    SZ_UNTIL,
     SystemMode as EvoSystemMode,
     ZoneMode as EvoZoneMode,
     ZoneModelType as EvoZoneModelType,
@@ -46,7 +49,6 @@ _LOGGER = logging.getLogger(__name__)
 
 PARALLEL_UPDATES = 1
 
-PRESET_RESET = "Reset"  # all zones back to their schedule
 PRESET_CUSTOM = "Custom"
 
 TCS_PRESET_TO_HA = {
@@ -54,7 +56,6 @@ TCS_PRESET_TO_HA = {
     EvoSystemMode.CUSTOM: PRESET_CUSTOM,
     EvoSystemMode.AUTO_WITH_ECO: PRESET_ECO,
     EvoSystemMode.DAY_OFF: PRESET_HOME,
-    EvoSystemMode.AUTO_WITH_RESET: PRESET_RESET,
 }
 HA_PRESET_TO_TCS = {v: k for k, v in TCS_PRESET_TO_HA.items()}
 
@@ -64,6 +65,29 @@ EVO_PRESET_TO_HA = {
     EvoZoneMode.PERMANENT_OVERRIDE: "permanent",
 }
 HA_PRESET_TO_EVO = {v: k for k, v in EVO_PRESET_TO_HA.items()}
+
+
+def as_snake_case(mode: str) -> str:
+    """Return a CamelCase mode (as used by the actions) as the library spells it."""
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", mode).lower()
+
+
+def as_camel_case(mode: str) -> str:
+    """Return a snake_case mode of the library as the vendor (and HA) spells it."""
+    return "".join(word.capitalize() for word in mode.split("_"))
+
+
+def _revert(val: Any, key: str | None = None) -> Any:
+    """Return a status as the vendor sends it: CamelCase modes, ISO date/times."""
+    if isinstance(val, dict):
+        return {k: _revert(v, k) for k, v in val.items()}
+    if isinstance(val, (list, tuple)):
+        return [_revert(v) for v in val]
+    if isinstance(val, datetime) and key in (SZ_SINCE, SZ_TIME_UNTIL, SZ_UNTIL):
+        return val.isoformat()
+    if isinstance(val, StrEnum):
+        return as_camel_case(val.value)
+    return val
 
 
 def zone_unique_id(zone: evo.Zone) -> str:
@@ -207,42 +231,29 @@ class EvoController(EvoClimateEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return the same status attribute as the evohome integration."""
         return {
-            "status": {
-                "activeSystemFaults": list(self._tcs.active_faults)
-                + list(self._tcs.gateway.active_faults),
-                "system_id": self._tcs.id,
-                "system_mode_status": self._tcs.system_mode_status,
-            },
+            "status": _revert(
+                {
+                    "activeSystemFaults": list(self._tcs.active_faults)
+                    + list(self._tcs.gateway.active_faults),
+                    "system_id": self._tcs.id,
+                    "system_mode_status": self._tcs.system_mode_status,
+                }
+            ),
             "location": self.coordinator.location.name,
         }
 
-    async def _async_set_mode(
-        self, mode: EvoSystemMode, until: datetime | None = None
-    ) -> None:
-        until = dt_util.as_utc(until) if until else None
-        await self.coordinator.async_call(self._tcs.set_mode(mode, until=until))
-
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         """Switch the whole system to Auto (heat) or off."""
-        if hvac_mode == HVACMode.HEAT:
-            mode = (
-                EvoSystemMode.AUTO
-                if EvoSystemMode.AUTO in self._modes
-                else EvoSystemMode.HEAT
-            )
-        elif hvac_mode == HVACMode.OFF:
-            mode = (
-                EvoSystemMode.HEATING_OFF
-                if EvoSystemMode.HEATING_OFF in self._modes
-                else EvoSystemMode.OFF
-            )
+        # the client falls back to Heat/Off where Auto/HeatingOff aren't allowed
+        if hvac_mode == HVACMode.OFF:
+            await self.coordinator.async_call(self._tcs.set_heatingoff())
         else:
-            raise ServiceValidationError(f"Ongeldige hvac_mode: {hvac_mode}")
-        await self._async_set_mode(mode)
+            await self.coordinator.async_call(self._tcs.set_auto())
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
         """Set a system mode; any unknown preset means Auto."""
-        await self._async_set_mode(HA_PRESET_TO_TCS.get(preset_mode, EvoSystemMode.AUTO))
+        mode = HA_PRESET_TO_TCS.get(preset_mode, EvoSystemMode.AUTO)
+        await self.coordinator.async_call(self._tcs.set_mode(mode))
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
         """Refuse: a controller has no setpoint of its own."""
@@ -252,48 +263,32 @@ class EvoController(EvoClimateEntity):
 
     async def async_set_system_mode(self, **kwargs: Any) -> None:
         """Set a system mode, permanently or for a duration/period."""
-        mode = kwargs["mode"]
-        allowed = {m[SZ_SYSTEM_MODE]: m for m in self._tcs.allowed_system_modes}
-        if mode not in allowed or mode == EvoSystemMode.AUTO_WITH_RESET:
+        mode: str = kwargs["mode"]
+        allowed = [
+            m for m in self._modes if m != EvoSystemMode.AUTO_WITH_RESET
+        ]
+        if as_snake_case(mode) not in allowed:
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="mode_not_supported",
                 translation_placeholders={
                     "mode": mode,
-                    "modes": ", ".join(
-                        m for m in allowed if m != EvoSystemMode.AUTO_WITH_RESET
-                    ),
+                    "modes": ", ".join(as_camel_case(m) for m in allowed),
                 },
             )
-        info = allowed[mode]
+        # the client checks the duration/period, and works out when it ends
         duration: timedelta | None = kwargs.get("duration")
         period: timedelta | None = kwargs.get("period")
-        timing = info.get(SZ_TIMING_MODE) if info.get(SZ_CAN_BE_TEMPORARY) else None
-        if (duration and timing != S2_DURATION) or (period and timing != S2_PERIOD):
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="mode_timing",
-                translation_placeholders={"mode": mode},
-            )
-        until: datetime | None = None
-        if period:
-            until = dt_util.start_of_local_day() + period
-        elif duration:
-            until = dt_util.now() + duration
-        await self._async_set_mode(EvoSystemMode(mode), until)
+        if period is not None:
+            request = self._tcs.set_mode(as_snake_case(mode), period=period)
+        else:
+            request = self._tcs.set_mode(as_snake_case(mode), duration=duration)
+        await self.coordinator.async_call(request)
 
     async def async_reset_system(self) -> None:
         """Set Auto and put every zone back on its schedule."""
-        if EvoSystemMode.AUTO_WITH_RESET not in self._modes:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="mode_not_supported",
-                translation_placeholders={
-                    "mode": EvoSystemMode.AUTO_WITH_RESET,
-                    "modes": ", ".join(self._modes),
-                },
-            )
-        await self._async_set_mode(EvoSystemMode.AUTO_WITH_RESET)
+        # emulated by the client if the system has no AutoWithReset
+        await self.coordinator.async_call(self._tcs.reset())
 
 
 class EvoZone(EvoClimateEntity):
@@ -368,10 +363,14 @@ class EvoZone(EvoClimateEntity):
 
     def _switchpoints(self) -> dict[str, Any]:
         try:
-            this_from, this_temp = self._zone.this_switchpoint
-            next_from, next_temp = self._zone.next_switchpoint
-        except evo.InvalidScheduleError:
+            this_sp = self._zone.this_switchpoint
+            next_sp = self._zone.next_switchpoint
+        except (evo.NotFetchedError, evo.InvalidGetScheduleError):
+            return {}  # the schedule has yet to be fetched (or is invalid)
+        if this_sp is None or next_sp is None:  # the zone has no schedule
             return {}
+        this_from, this_temp = this_sp
+        next_from, next_temp = next_sp
         return {
             "this_sp_from": this_from,
             "this_sp_temp": this_temp,
@@ -383,13 +382,15 @@ class EvoZone(EvoClimateEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return the same status attribute as the evohome integration."""
         return {
-            "status": {
-                "activeFaults": list(self._zone.active_faults),
-                "setpoints": self._switchpoints(),
-                "zone_id": self._zone.id,
-                "setpoint_status": self._zone.setpoint_status,
-                "temperature_status": self._zone.temperature_status,
-            },
+            "status": _revert(
+                {
+                    "activeFaults": list(self._zone.active_faults),
+                    "setpoints": self._switchpoints(),
+                    "zone_id": self._zone.id,
+                    "setpoint_status": self._zone.setpoint_status,
+                    "temperature_status": self._zone.temperature_status,
+                }
+            ),
             "location": self.coordinator.location.name,
         }
 

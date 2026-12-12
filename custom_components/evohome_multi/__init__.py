@@ -9,8 +9,7 @@ from __future__ import annotations
 from datetime import timedelta
 import logging
 
-from evohomeasync2.schemas.const import SystemMode as EvoSystemMode
-import voluptuous as vol
+import probatio as vol
 
 from homeassistant.components.climate import DOMAIN as CLIMATE_DOMAIN
 from homeassistant.config_entries import ConfigEntry
@@ -60,7 +59,8 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 type EvoConfigEntry = ConfigEntry[EvoCoordinator]
 
 SET_SYSTEM_MODE_SCHEMA = {
-    vol.Required("mode"): vol.In([m.value for m in EvoSystemMode]),
+    # the client rejects a mode the system doesn't support (ServiceValidationError)
+    vol.Required("mode"): cv.string,
     vol.Exclusive(ATTR_DURATION, "until"): vol.All(
         cv.time_period, vol.Range(min=timedelta(0), max=timedelta(hours=24))
     ),

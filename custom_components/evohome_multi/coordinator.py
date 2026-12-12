@@ -16,6 +16,7 @@ from homeassistant.exceptions import (
     ConfigEntryAuthFailed,
     ConfigEntryError,
     HomeAssistantError,
+    ServiceValidationError,
 )
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -59,7 +60,7 @@ class EvoCoordinator(DataUpdateCoordinator[None]):
         """Fetch the configuration of the location (systems and zones)."""
         try:
             await self.account.async_load_config()
-        except ec2.AuthenticationFailedError as err:
+        except ec2.BadUserCredentialsError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except ec2.EvohomeError as err:
             raise UpdateFailed(f"Kan de configuratie niet ophalen: {err}") from err
@@ -69,19 +70,22 @@ class EvoCoordinator(DataUpdateCoordinator[None]):
             raise ConfigEntryError(
                 f"Locatie {self.location_id} hoort niet (meer) bij dit account"
             )
+        if location.tcs is None:
+            raise ConfigEntryError(f"Locatie {self.location_id} heeft geen systeem")
         self.location = location
-        self.systems = [tcs for gwy in location.gateways for tcs in gwy.systems]
+        self.systems = [location.tcs]
 
     async def _async_update_data(self) -> None:
         """Fetch the latest modes, temperatures and setpoints."""
         try:
-            await self.location.update()
-        except ec2.AuthenticationFailedError as err:
+            await self.location.get_status()
+        except ec2.BadUserCredentialsError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except ec2.ApiRateLimitExceededError as err:
             raise UpdateFailed(
                 "Honeywell weigert tijdelijk verzoeken (te veel aanvragen). "
-                "Zet het pollinterval hoger als dit vaak gebeurt."
+                "Zet het pollinterval hoger als dit vaak gebeurt.",
+                retry_after=err.retry_after,
             ) from err
         except ec2.EvohomeError as err:
             raise UpdateFailed(str(err)) from err
@@ -123,7 +127,7 @@ class EvoCoordinator(DataUpdateCoordinator[None]):
         """Fetch the schedule of one zone. Never raises."""
         try:
             await zone.get_schedule()
-        except ec2.InvalidScheduleError as err:
+        except ec2.InvalidGetScheduleError as err:
             _LOGGER.debug("Zone %s heeft geen (geldig) schema: %s", zone.name, err)
         except ec2.EvohomeError as err:
             _LOGGER.debug("Schema van zone %s niet opgehaald: %s", zone.name, err)
@@ -134,6 +138,16 @@ class EvoCoordinator(DataUpdateCoordinator[None]):
         """Send a command to the system, then refresh the state."""
         try:
             await request
+        except ec2.BadApiRequestError as err:  # rejected by the client, not sent
+            _LOGGER.debug("Opdracht geweigerd: %s (%s)", err, err.details)
+            mode = str(err.details.get("mode") or "")
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="mode_timing",
+                translation_placeholders={
+                    "mode": "".join(w.capitalize() for w in mode.split("_"))
+                },
+            ) from err
         except ec2.EvohomeError as err:
             raise HomeAssistantError(f"Evohome weigerde de opdracht: {err}") from err
         await self.async_request_refresh()

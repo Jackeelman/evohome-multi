@@ -222,12 +222,14 @@ class FakeCloud:
 
     async def post_token(self, manager: Any, url: str, /, **kwargs: Any) -> dict:
         data = kwargs["data"]
+        if "session" in str(url):
+            pytest.fail("Unexpected v1 login (the v1 client is patched out)")
         if "Username" in data:
             username = data["Username"]
             self.logins.append(username)
             account = self.accounts.get(username)
             if account is None or account.password != data["Password"]:
-                raise exc.AuthenticationFailedError(
+                raise exc.BadUserCredentialsError(
                     "invalid_grant", status=HTTPStatus.BAD_REQUEST
                 )
         else:
@@ -241,7 +243,7 @@ class FakeCloud:
         }
 
     async def make_request(
-        self, auth: Any, method: HTTPMethod, url: str, /, **kwargs: Any
+        self, auth: Any, method: HTTPMethod, url: str, /, *, json: Any = None
     ) -> Any:
         headers = await auth._headers({})
         username = headers["Authorization"].split()[1].removeprefix("access:")
@@ -252,8 +254,8 @@ class FakeCloud:
             )
 
         if method == HTTPMethod.PUT:
-            self.puts.append((username, url, kwargs["json"]))
-            self._apply_put(url, kwargs["json"])
+            self.puts.append((username, url, json))
+            self._apply_put(url, json)
             return {"id": "1"}
 
         self.gets.append(url)
@@ -331,8 +333,8 @@ def cloud() -> FakeCloud:
         (LOC_PARENTS, "Ouders", "6000009", "6000001", {"6000002": "Kamer"}),
     )
 
-    async def make_request(auth, method, url, /, **kwargs):
-        return await fake.make_request(auth, method, url, **kwargs)
+    async def make_request(auth, method, url, /, *, json=None):
+        return await fake.make_request(auth, method, url, json=json)
 
     async def post_token(manager, url, /, **kwargs):
         return await fake.post_token(manager, url, **kwargs)
@@ -348,9 +350,9 @@ def cloud() -> FakeCloud:
         return temps
 
     with (
-        patch("evohomeasync2.auth.Auth._make_request", make_request),
+        patch("_evohome.auth.AbstractAuth._make_request", make_request),
         patch(
-            "evohomeasync2.auth.AbstractTokenManager._post_access_token_request",
+            "evohomeasync2.auth.CredentialsManagerBase._post_request",
             post_token,
         ),
         patch(

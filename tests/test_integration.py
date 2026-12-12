@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, time, timedelta, timezone
 
 from freezegun.api import FrozenDateTimeFactory
 import pytest
@@ -359,7 +359,11 @@ async def test_services(hass: HomeAssistant, cloud: FakeCloud) -> None:
     assert url == "temperatureControlSystem/6000001/mode"
     assert body["systemMode"] == "Away"
     assert body["permanent"] is False
-    start = dt_util.start_of_local_day() + timedelta(days=3)
+    # a period ends at midnight in the location's time zone (UTC+1 in the fake)
+    tz = timezone(timedelta(hours=1))
+    start = datetime.combine(
+        dt_util.utcnow().astimezone(tz).date() + timedelta(days=3), time(), tz
+    )
     assert body["timeUntil"].startswith(
         dt_util.as_utc(start).strftime("%Y-%m-%dT%H:%M:%S")
     )
