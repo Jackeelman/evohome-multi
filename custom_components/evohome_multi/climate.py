@@ -133,7 +133,7 @@ class EvoClimateEntity(CoordinatorEntity[EvoCoordinator], ClimateEntity):
     _attr_has_entity_name = True
     _attr_name = None
     _attr_hvac_modes = [HVACMode.OFF, HVACMode.HEAT]
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
 
     def __init__(self, coordinator: EvoCoordinator, unique_id: str) -> None:
         """Initialise the entity."""
@@ -222,7 +222,7 @@ class EvoController(EvoClimateEntity):
         return TCS_PRESET_TO_HA.get(self._tcs.mode)
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """Return the average temperature of the zones."""
         temps = [z.temperature for z in self._tcs.zones if z.temperature is not None]
         return round(sum(temps) / len(temps), 1) if temps else None
@@ -322,14 +322,14 @@ class EvoZone(EvoClimateEntity):
         return self._zone.name
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """Return the temperature, in tenths when available."""
         if (temp := self.coordinator.temps.get(self._zone.id)) is not None:
             return temp
         return self._zone.temperature
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         """Return the current setpoint."""
         return self._zone.target_heat_temperature
 
@@ -348,9 +348,9 @@ class EvoZone(EvoClimateEntity):
         """Return off when the setpoint is at its minimum."""
         if self._tcs.mode in (EvoSystemMode.AWAY, EvoSystemMode.HEATING_OFF):
             return HVACMode.AUTO
-        if self.target_temperature is None:
+        if self.native_target_temperature is None:
             return None
-        if self.target_temperature <= self.min_temp:
+        if self.native_target_temperature <= self.min_temp:
             return HVACMode.OFF
         return HVACMode.HEAT
 
@@ -447,3 +447,11 @@ class EvoZone(EvoClimateEntity):
     async def async_clear_zone_override(self) -> None:
         """Return to the schedule."""
         await self.coordinator.async_call(self._zone.reset())
+
+
+# Home Assistant before 2026.12 has no native_* temperatures on climate entities.
+if not hasattr(ClimateEntity, "native_current_temperature"):  # pragma: no cover
+    EvoClimateEntity._attr_temperature_unit = UnitOfTemperature.CELSIUS  # noqa: SLF001
+    for _cls in (EvoController, EvoZone):
+        _cls.current_temperature = _cls.native_current_temperature  # type: ignore[method-assign]
+    EvoZone.target_temperature = EvoZone.native_target_temperature  # type: ignore[method-assign]
