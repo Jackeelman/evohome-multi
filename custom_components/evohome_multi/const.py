@@ -25,6 +25,10 @@ SCHEDULE_MAX_AGE: Final = timedelta(hours=6)
 # and shared by its locations within this window.
 V1_TEMPS_MAX_AGE: Final = timedelta(seconds=30)
 
+# The weather at a location (old API) changes slowly: with high-precision
+# temperatures off it is fetched only this often.
+WEATHER_MAX_AGE: Final = timedelta(minutes=30)
+
 STORAGE_VERSION: Final = 1
 
 ATTR_SETPOINT: Final = "setpoint"

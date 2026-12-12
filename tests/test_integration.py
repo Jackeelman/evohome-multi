@@ -607,3 +607,90 @@ async def test_battery_and_connectivity(
     await hass.async_block_till_done()
     assert hass.states.get(battery).state == "off"
     assert hass.states.get(connectivity).state == "on"
+
+
+def eid(hass: HomeAssistant, domain: str, unique_id: str) -> str | None:
+    """Return the entity id of an entity of this integration, or None."""
+    return er.async_get(hass).async_get_entity_id(domain, DOMAIN, unique_id)
+
+
+async def test_boiler_and_gateway(
+    hass: HomeAssistant, cloud: FakeCloud, freezer: FrozenDateTimeFactory
+) -> None:
+    """The controller reports boiler and gateway faults."""
+    await _setup_all(hass)
+    boiler = eid(hass, "binary_sensor", "1000001_boiler")
+    gateway = eid(hass, "binary_sensor", "1000001_gateway")
+    assert boiler and gateway
+    assert hass.states.get(boiler).state == "off"
+    assert hass.states.get(boiler).attributes["device_class"] == "problem"
+    assert hass.states.get(gateway).state == "on"
+    assert hass.states.get(gateway).attributes["device_class"] == "connectivity"
+
+    entities = er.async_get(hass)
+    controller = entities.async_get(eid(hass, "climate", "1000001")).device_id
+    assert entities.async_get(boiler).device_id == controller
+    assert entities.async_get(gateway).device_id == controller
+
+    cloud.tcs_status("1000001")["activeFaults"] = [
+        {"faultType": "BoilerCommunicationLost", "since": "2026-12-12T10:24:03"}
+    ]
+    cloud.statuses[LOC_HOME]["gateways"][0]["activeFaults"] = [
+        {"faultType": "GatewayCommunicationLost", "since": "2026-12-12T10:24:03"}
+    ]
+    freezer.tick(timedelta(minutes=5, seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(boiler).state == "on"
+    assert hass.states.get(boiler).attributes["faults"] == ["BoilerCommunicationLost"]
+    assert hass.states.get(gateway).state == "off"
+    # The other locations are fine.
+    assert hass.states.get(eid(hass, "binary_sensor", "5000001_boiler")).state == "off"
+
+
+async def test_outdoor_temperature(
+    hass: HomeAssistant, cloud: FakeCloud, freezer: FrozenDateTimeFactory
+) -> None:
+    """Locations with weather get an outdoor temperature sensor, others not."""
+    await _setup_all(hass)
+    outdoor = eid(hass, "sensor", f"{LOC_HOME}_outdoor_temperature")
+    assert outdoor
+    state = hass.states.get(outdoor)
+    assert float(state.state) == 4.5
+    assert state.attributes["unit_of_measurement"] == "°C"
+    assert state.attributes["humidity"] == 87
+    assert state.attributes["condition"] == "Cloudy"
+    assert eid(hass, "sensor", f"{LOC_HOLIDAY}_outdoor_temperature") is None
+
+    cloud.weather[LOC_HOME]["temperature"] = 3.0
+    freezer.tick(timedelta(minutes=5, seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert float(hass.states.get(outdoor).state) == 3.0
+
+
+async def test_weather_without_high_precision(
+    hass: HomeAssistant, cloud: FakeCloud, freezer: FrozenDateTimeFactory
+) -> None:
+    """Without tenths the old API is asked only for the weather, not every poll."""
+    entry = await _add(hass, ACCOUNT_1, LOC_HOME)
+    hass.config_entries.async_update_entry(entry, options={"high_precision": False})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    outdoor = eid(hass, "sensor", f"{LOC_HOME}_outdoor_temperature")
+    assert float(hass.states.get(outdoor).state) == 4.5
+    requests = cloud.v1_requests
+
+    freezer.tick(timedelta(minutes=5, seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert cloud.v1_requests == requests  # the weather is still fresh
+
+    cloud.weather[LOC_HOME]["temperature"] = 2.0
+    freezer.tick(timedelta(minutes=30))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert cloud.v1_requests == requests + 1
+    assert float(hass.states.get(outdoor).state) == 2.0
+    # Zones show whole temperatures, as without the old API.
+    assert hass.states.get(zid(hass, "1000002")).attributes["current_temperature"] == 20.0

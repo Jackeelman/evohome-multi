@@ -113,5 +113,20 @@
       "name": "Clear zone override",
       "description": "Returns a zone to its schedule."
     }
+  },
+  "entity": {
+    "binary_sensor": {
+      "boiler": {
+        "name": "Boiler"
+      },
+      "gateway": {
+        "name": "Gateway"
+      }
+    },
+    "sensor": {
+      "outdoor_temperature": {
+        "name": "Outdoor temperature"
+      }
+    }
   }
 }

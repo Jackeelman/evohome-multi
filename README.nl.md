@@ -20,7 +20,8 @@ Met Evohome Multi bedien en bewaak je **Honeywell evohome-verwarming** in Home A
 | Systeemmodus per locatie: Auto, Eco, Afwezig, Vrije dag, Aangepast, Uit | Schema's aanpassen (ze worden wel gelezen en getoond) |
 | Per zone: actuele temperatuur, setpoint, tijdelijk of permanent aanpassen, terug naar schema | Systemen uit de Amerikaanse Total Connect Comfort-omgeving |
 | Huidig en volgend schakelpunt per zone | Lokale bediening zonder internet (alles gaat via de Honeywell-cloud) |
-| Per zone: lege batterij en verbroken verbinding van radiatorknoppen en sensor | Batterijpercentages (Honeywell geeft die niet door) |
+| Per zone: lege batterij en verbroken verbinding van radiatorknoppen en sensor | Batterijpercentages, signaalsterkte en klepstanden (Honeywell geeft die niet door) |
+| Per locatie: ketelstoringen, verbinding van de gateway en de buitentemperatuur | |
 
 ## Installeren
 
@@ -45,9 +46,12 @@ Per locatie één **controller-apparaat** met daaronder per zone een eigen **zon
 - **Zones** (`climate.<locatie>_<zone>`): actuele temperatuur en setpoint. Presets: `none` (volgt het schema), `temporary` (tot het volgende schakelpunt) en `permanent`.
 - **Batterij** (`binary_sensor.<locatie>_<zone>_battery`, per zone): *Laag* als een radiatorknop of de sensor van de zone een bijna lege batterij meldt.
 - **Verbinding** (`binary_sensor.<locatie>_<zone>_connectivity`, per zone): *Verbroken* als de controller een radiatorknop of de sensor van de zone niet meer bereikt.
-- Extra attributen: `status` (setpoints, storingen, modus, schakelpunten) en `location` op de climate-entiteiten; `faults` op de batterij- en verbindingssensoren.
+- **Ketel** (per controller): *Probleem* als de controller de ketel of het ketelrelais kwijt is, of de ketel een storing of onderhoud meldt.
+- **Gateway** (per controller): *Verbroken* als Honeywell de internetmodule van het systeem niet meer bereikt. De andere entiteiten tonen dan oude waarden.
+- **Buitentemperatuur** (per locatie): het weer dat Honeywell bij het adres van de locatie toont, met `humidity` (luchtvochtigheid) en `condition` als attributen. Alleen voor locaties waarvoor Honeywell het weer heeft; het wordt elke 30 minuten opgehaald (of bij elke poll als temperaturen in tienden aan staan).
+- Extra attributen: `status` (setpoints, storingen, modus, schakelpunten) en `location` op de climate-entiteiten; `faults` op de ketel-, gateway-, batterij- en verbindingssensoren.
 
-Honeywell meldt alleen *dat* een batterij bijna leeg is, niet hoe vol hij is. De batterij- en verbindingssensoren zijn diagnose-entiteiten: ze staan op de apparaatpagina van de zone en zijn te gebruiken in automatiseringen, bijvoorbeeld voor een melding als een batterij bijna leeg is.
+Honeywell meldt alleen *dat* een batterij bijna leeg is, niet hoe vol hij is. De ketel-, gateway-, batterij- en verbindingssensoren zijn diagnose-entiteiten: ze staan op de apparaatpagina van de zone en zijn te gebruiken in automatiseringen, bijvoorbeeld voor een melding als een batterij bijna leeg is.
 
 De gewone acties `climate.set_temperature`, `climate.set_hvac_mode` en `climate.set_preset_mode` werken, dus ook de standaard thermostaatkaarten op dashboards.
 

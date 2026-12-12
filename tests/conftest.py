@@ -16,6 +16,8 @@ sys.path.insert(0, str(Path(__file__).parents[1]))
 
 from evohomeasync2 import exceptions as exc  # noqa: E402
 
+from custom_components.evohome_multi.account import V1Status  # noqa: E402
+
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 ALLOWED_SYSTEM_MODES = [
@@ -189,6 +191,9 @@ class FakeCloud:
     gets: list[str] = field(default_factory=list)
     logins: list[str] = field(default_factory=list)
     rate_limited: bool = False
+    # The weather of a location (old API), for locations that have it.
+    weather: dict[str, dict[str, Any]] = field(default_factory=dict)
+    v1_requests: int = 0
 
     def add(self, username: str, password: str, user_id: str, *locations) -> None:
         """Add an account with its locations."""
@@ -332,6 +337,14 @@ def cloud() -> FakeCloud:
         "200",
         (LOC_PARENTS, "Ouders", "6000009", "6000001", {"6000002": "Kamer"}),
     )
+    # Only the home has the weather.
+    fake.weather[LOC_HOME] = {
+        "condition": "Cloudy",
+        "temperature": 4.5,
+        "units": "Celsius",
+        "humidity": 87,
+        "phrase": "Bewolkt",
+    }
 
     async def make_request(auth, method, url, /, *, json=None):
         return await fake.make_request(auth, method, url, json=json)
@@ -339,15 +352,16 @@ def cloud() -> FakeCloud:
     async def post_token(manager, url, /, **kwargs):
         return await fake.post_token(manager, url, **kwargs)
 
-    async def v1_temps(account, location_id):
+    async def v1_status(account, location_id):
+        fake.v1_requests += 1
         if location_id not in fake.statuses:
-            return {}
+            return V1Status({}, None)
         temps = {}
         for gwy in fake.statuses[location_id]["gateways"]:
             for tcs in gwy["temperatureControlSystems"]:
                 for zone in tcs["zones"]:
                     temps[zone["zoneId"]] = zone["temperatureStatus"]["temperature"] + 0.34
-        return temps
+        return V1Status(temps, fake.weather.get(location_id))
 
     with (
         patch("_evohome.auth.AbstractAuth._make_request", make_request),
@@ -356,8 +370,8 @@ def cloud() -> FakeCloud:
             post_token,
         ),
         patch(
-            "custom_components.evohome_multi.account.EvoAccount.async_v1_temperatures",
-            v1_temps,
+            "custom_components.evohome_multi.account.EvoAccount.async_v1_status",
+            v1_status,
         ),
     ):
         yield fake

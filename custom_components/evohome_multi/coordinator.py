@@ -21,7 +21,7 @@ from homeassistant.exceptions import (
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .account import EvoAccount
-from .const import CONF_LOCATION_ID, DOMAIN, SCHEDULE_MAX_AGE
+from .const import CONF_LOCATION_ID, DOMAIN, SCHEDULE_MAX_AGE, WEATHER_MAX_AGE
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -54,6 +54,11 @@ class EvoCoordinator(DataUpdateCoordinator[None]):
         self.location_id: str = entry.data[CONF_LOCATION_ID]
         self.high_precision = high_precision
         self.temps: dict[str, float | None] = {}
+        # The weather at the location (old API); None until known. Locations
+        # without it are not asked again (weather_supported False).
+        self.weather: dict[str, Any] | None = None
+        self.weather_supported: bool | None = None
+        self._weather_fetched: datetime | None = None
         self._schedule_fetched: dict[str, datetime] = {}
 
     async def _async_setup(self) -> None:
@@ -90,28 +95,40 @@ class EvoCoordinator(DataUpdateCoordinator[None]):
         except ec2.EvohomeError as err:
             raise UpdateFailed(str(err)) from err
 
-        if self.high_precision and self.account.v1_enabled:
-            await self._async_update_v1_temps()
-        else:
+        now = datetime.now(tz=UTC)
+        weather_due = self.weather_supported is not False and (
+            self._weather_fetched is None
+            or now - self._weather_fetched > WEATHER_MAX_AGE
+        )
+        if self.account.v1_enabled and (self.high_precision or weather_due):
+            await self._async_update_v1()
+        if not self.high_precision or not self.account.v1_enabled:
             self.temps = {}
 
         await self._async_update_schedules()
 
-    async def _async_update_v1_temps(self) -> None:
-        """Get the temperatures in tenths of a degree (old API). Never raises."""
+    async def _async_update_v1(self) -> None:
+        """Get the temperatures in tenths and the weather (old API). Never raises."""
         try:
-            self.temps = await self.account.async_v1_temperatures(self.location_id)
+            status = await self.account.async_v1_status(self.location_id)
         except ec1.BadUserCredentialsError as err:
             _LOGGER.warning(
-                "Temperaturen in tienden niet beschikbaar voor dit account, "
+                "Temperaturen in tienden en het weer niet beschikbaar voor dit account, "
                 "uitgezet tot een herstart: %s",
                 err,
             )
             self.account.v1_enabled = False
             self.temps = {}
+            self.weather = None
+            self.weather_supported = False
         except ec1.EvohomeError as err:
-            _LOGGER.debug("Temperaturen in tienden nu niet opgehaald: %s", err)
+            _LOGGER.debug("Temperaturen in tienden en het weer nu niet opgehaald: %s", err)
             self.temps = {}
+        else:
+            self.temps = status.temperatures
+            self.weather = status.weather
+            self.weather_supported = status.weather is not None
+            self._weather_fetched = datetime.now(tz=UTC)
 
     async def _async_update_schedules(self) -> None:
         """Fetch a zone schedule when it is missing, old or passed its end."""

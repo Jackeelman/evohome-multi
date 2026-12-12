@@ -131,6 +131,16 @@ class TokenManager(AbstractTokenManager, AbstractSessionManager):
 
 
 @dataclass
+class V1Status:
+    """What the old API tells about one location."""
+
+    temperatures: dict[str, float | None]
+    # The weather Honeywell shows for the location (temperature, units,
+    # humidity, condition, phrase), if the location has it.
+    weather: dict[str, Any] | None
+
+
+@dataclass
 class EvoAccount:
     """The shared clients of one account."""
 
@@ -147,8 +157,8 @@ class EvoAccount:
         async with self.lock:
             await self.client.setup()
 
-    async def async_v1_temperatures(self, location_id: str) -> dict[str, float | None]:
-        """Return the high-precision temperatures of a location.
+    async def async_v1_status(self, location_id: str) -> V1Status:
+        """Return the high-precision temperatures and the weather of a location.
 
         One call returns all locations of the account, so it is shared by the
         locations for a short while. Raises ec1.EvohomeError on failure.
@@ -159,9 +169,14 @@ class EvoAccount:
                 await self.client_v1.get_status()
                 self._v1_updated = now
             location = self.client_v1.location_by_id.get(location_id)
-            if location is None or location.tcs is None:
-                return {}
-            return await location.tcs.get_temperatures(dont_update_status=True)
+            if location is None:
+                return V1Status({}, None)
+            temperatures = {}
+            if location.tcs is not None:
+                temperatures = await location.tcs.get_temperatures(
+                    dont_update_status=True
+                )
+            return V1Status(temperatures, location.weather)
 
 
 def async_get_account(

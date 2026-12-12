@@ -113,5 +113,20 @@
       "name": "Zone-override wissen",
       "description": "Zet een zone terug op haar schema."
     }
+  },
+  "entity": {
+    "binary_sensor": {
+      "boiler": {
+        "name": "Ketel"
+      },
+      "gateway": {
+        "name": "Gateway"
+      }
+    },
+    "sensor": {
+      "outdoor_temperature": {
+        "name": "Buitentemperatuur"
+      }
+    }
   }
 }

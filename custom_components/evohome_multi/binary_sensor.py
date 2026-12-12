@@ -1,10 +1,14 @@
-"""Binary sensors: the battery and the connection of every zone.
+"""Binary sensors worked out from the faults Honeywell reports.
 
-Honeywell does not report battery levels, only faults: a low battery and a
-lost connection, of the zone's actuators (radiator valves) and of its sensor.
+Per zone: the battery and the connection of its radiator valves and sensor.
+Per controller: the boiler (and its relays) and the gateway. Honeywell does
+not report battery levels or signal strength, only these faults.
 """
 
 from __future__ import annotations
+
+from collections.abc import Iterable
+from typing import Any
 
 import evohomeasync2 as evo
 from evohomeasync2.const import SZ_FAULT_TYPE, FaultType
@@ -16,6 +20,7 @@ from homeassistant.components.binary_sensor import (
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -31,17 +36,22 @@ from .coordinator import EvoCoordinator
 
 PARALLEL_UPDATES = 0
 
-LOW_BATTERY_FAULTS = frozenset({FaultType.ZON_A_LB, FaultType.ZON_S_LB})
-CONNECTION_FAULTS = frozenset({FaultType.ZON_A_CL, FaultType.ZON_S_CL})
-
 
 def _fault_key(fault_type: object) -> str:
     """Return a fault type in one spelling (the library keeps unknown ones as sent)."""
     return str(fault_type).replace("_", "").lower()
 
 
-LOW_BATTERY_KEYS = frozenset(_fault_key(f) for f in LOW_BATTERY_FAULTS)
-CONNECTION_KEYS = frozenset(_fault_key(f) for f in CONNECTION_FAULTS)
+def _keys(*faults: FaultType) -> frozenset[str]:
+    return frozenset(_fault_key(f) for f in faults)
+
+
+LOW_BATTERY_KEYS = _keys(FaultType.ZON_A_LB, FaultType.ZON_S_LB)
+CONNECTION_KEYS = _keys(FaultType.ZON_A_CL, FaultType.ZON_S_CL)
+BOILER_KEYS = _keys(
+    FaultType.SYS_B_CL, FaultType.SYS_B_IF, FaultType.SYS_B_SR, FaultType.SYS_C_CL
+)
+GATEWAY_KEYS = _keys(FaultType.GWY_X_CL)
 
 
 async def async_setup_entry(
@@ -49,47 +59,59 @@ async def async_setup_entry(
     entry: EvoConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Create the battery and connection sensors of every zone."""
+    """Create the fault sensors of every controller and zone."""
     coordinator = entry.runtime_data
     devices = dr.async_get(hass)
-    entities: list[EvoZoneFaultSensor] = []
+    entities: list[EvoFaultSensor] = []
     for tcs in coordinator.systems:
+        device = controller_device(coordinator, tcs)
+        entities.append(EvoBoiler(coordinator, tcs, DeviceInfo(**device)))
+        entities.append(EvoGateway(coordinator, tcs, DeviceInfo(**device)))
         # The zone devices are parts of the controller's device, which must
         # exist first (whichever platform is set up first creates it).
-        parent = devices.async_get_or_create(
-            config_entry_id=entry.entry_id, **controller_device(coordinator, tcs)
-        )
+        parent = devices.async_get_or_create(config_entry_id=entry.entry_id, **device)
         for zone in tcs.zones:
             if is_supported_zone(zone):
-                entities.append(EvoZoneBattery(coordinator, zone, parent.id))
-                entities.append(EvoZoneConnectivity(coordinator, zone, parent.id))
+                info = zone_device(zone, parent.id)
+                entities.append(EvoZoneBattery(coordinator, zone, info))
+                entities.append(EvoZoneConnectivity(coordinator, zone, info))
     async_add_entities(entities)
 
 
-class EvoZoneFaultSensor(CoordinatorEntity[EvoCoordinator], BinarySensorEntity):
-    """A binary sensor of a zone, worked out from its active faults."""
+class EvoFaultSensor(CoordinatorEntity[EvoCoordinator], BinarySensorEntity):
+    """A binary sensor worked out from active faults."""
 
     _attr_has_entity_name = True
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _suffix: str
     _fault_keys: frozenset[str]
+    # True: on while one of the faults is active; False: off while one is.
+    _on_when_faulty: bool
 
     def __init__(
-        self, coordinator: EvoCoordinator, zone: evo.Zone, parent_device_id: str
+        self, coordinator: EvoCoordinator, item_id: str, device_info: DeviceInfo
     ) -> None:
         """Initialise the sensor."""
         super().__init__(coordinator)
-        self._zone = zone
-        self._attr_unique_id = f"{zone_unique_id(zone)}_{self._suffix}"
-        self._attr_device_info = zone_device(zone, parent_device_id)
+        self._attr_unique_id = f"{item_id}_{self._suffix}"
+        self._attr_device_info = device_info
+
+    def _all_faults(self) -> Iterable[Any]:
+        """Return every active fault of the item the sensor belongs to."""
+        raise NotImplementedError
 
     def _faults(self) -> list[str]:
-        """Return the active faults of the zone this sensor reports on."""
+        """Return the active faults this sensor reports on."""
         return [
             str(fault[SZ_FAULT_TYPE])
-            for fault in self._zone.active_faults
+            for fault in self._all_faults()
             if _fault_key(fault[SZ_FAULT_TYPE]) in self._fault_keys
         ]
+
+    @property
+    def is_on(self) -> bool:
+        """Return the state, worked out from the faults."""
+        return bool(self._faults()) == self._on_when_faulty
 
     @property
     def extra_state_attributes(self) -> dict[str, list[str]]:
@@ -102,17 +124,27 @@ class EvoZoneFaultSensor(CoordinatorEntity[EvoCoordinator], BinarySensorEntity):
         }
 
 
+class EvoZoneFaultSensor(EvoFaultSensor):
+    """A fault sensor of a zone."""
+
+    def __init__(
+        self, coordinator: EvoCoordinator, zone: evo.Zone, device_info: DeviceInfo
+    ) -> None:
+        """Initialise the sensor."""
+        super().__init__(coordinator, zone_unique_id(zone), device_info)
+        self._zone = zone
+
+    def _all_faults(self) -> Iterable[Any]:
+        return self._zone.active_faults
+
+
 class EvoZoneBattery(EvoZoneFaultSensor):
     """On when a radiator valve or the sensor of the zone has a low battery."""
 
     _attr_device_class = BinarySensorDeviceClass.BATTERY
     _suffix = "battery"
     _fault_keys = LOW_BATTERY_KEYS
-
-    @property
-    def is_on(self) -> bool:
-        """Return True if a battery is low."""
-        return bool(self._faults())
+    _on_when_faulty = True
 
 
 class EvoZoneConnectivity(EvoZoneFaultSensor):
@@ -121,8 +153,41 @@ class EvoZoneConnectivity(EvoZoneFaultSensor):
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
     _suffix = "connectivity"
     _fault_keys = CONNECTION_KEYS
+    _on_when_faulty = False
 
-    @property
-    def is_on(self) -> bool:
-        """Return True if the controller can reach the zone's devices."""
-        return not self._faults()
+
+class EvoSystemFaultSensor(EvoFaultSensor):
+    """A fault sensor of a controller (temperature control system)."""
+
+    def __init__(
+        self,
+        coordinator: EvoCoordinator,
+        tcs: evo.ControlSystem,
+        device_info: DeviceInfo,
+    ) -> None:
+        """Initialise the sensor."""
+        super().__init__(coordinator, tcs.id, device_info)
+        self._tcs = tcs
+
+    def _all_faults(self) -> Iterable[Any]:
+        return [*self._tcs.active_faults, *self._tcs.gateway.active_faults]
+
+
+class EvoBoiler(EvoSystemFaultSensor):
+    """On when the controller reports a problem with the boiler or its relay."""
+
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_translation_key = "boiler"
+    _suffix = "boiler"
+    _fault_keys = BOILER_KEYS
+    _on_when_faulty = True
+
+
+class EvoGateway(EvoSystemFaultSensor):
+    """On while Honeywell can reach the gateway (the system's internet link)."""
+
+    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+    _attr_translation_key = "gateway"
+    _suffix = "gateway"
+    _fault_keys = GATEWAY_KEYS
+    _on_when_faulty = False

@@ -20,7 +20,8 @@ Evohome Multi lets you control and monitor **Honeywell evohome heating** in Home
 | System mode per location: Auto, Eco, Away, Day off, Custom, Off | Editing schedules (they are read and shown) |
 | Per zone: current temperature, setpoint, temporary or permanent override, back to schedule | Systems on the US Total Connect Comfort platform |
 | Current and next switchpoint per zone | Local control without internet (everything goes through the Honeywell cloud) |
-| Per zone: low battery and lost connection of radiator valves and sensor | Battery percentages (Honeywell does not report them) |
+| Per zone: low battery and lost connection of radiator valves and sensor | Battery percentages, signal strength and valve positions (Honeywell does not report them) |
+| Per location: boiler faults, gateway connection and the outdoor temperature | |
 
 ## Installation
 
@@ -47,9 +48,12 @@ Per location one **controller device**, with a separate **zone device** for each
 - **Zones** (`climate.<location>_<zone>`): current temperature and setpoint. Presets: `none` (follows the schedule), `temporary` (until the next switchpoint) and `permanent`.
 - **Battery** (`binary_sensor.<location>_<zone>_battery`, per zone): *Low* when a radiator valve or the zone's sensor reports a low battery.
 - **Connectivity** (`binary_sensor.<location>_<zone>_connectivity`, per zone): *Disconnected* when the controller can no longer reach a radiator valve or the sensor of the zone.
-- Extra attributes: `status` (setpoints, faults, mode, switchpoints) and `location` on the climate entities; `faults` on the battery and connectivity sensors.
+- **Boiler** (per controller): *Problem* when the controller loses the boiler or its relay, or the boiler reports a fault or needs service.
+- **Gateway** (per controller): *Disconnected* when Honeywell can no longer reach the system's internet gateway. The other entities then show old values.
+- **Outdoor temperature** (per location): the weather Honeywell shows for the location's address, with `humidity` and `condition` as attributes. Only for locations for which Honeywell has the weather; it is fetched every 30 minutes (or with every poll when temperatures in tenths are on).
+- Extra attributes: `status` (setpoints, faults, mode, switchpoints) and `location` on the climate entities; `faults` on the boiler, gateway, battery and connectivity sensors.
 
-Honeywell only reports *that* a battery is low, not how full it is. The battery and connectivity sensors are diagnostic entities: they appear on the zone's device page and can be used in automations, for example to send a notification when a battery runs low.
+Honeywell only reports *that* a battery is low, not how full it is. The boiler, gateway, battery and connectivity sensors are diagnostic entities: they appear on the zone's device page and can be used in automations, for example to send a notification when a battery runs low.
 
 The standard actions `climate.set_temperature`, `climate.set_hvac_mode` and `climate.set_preset_mode` work, and so do the standard thermostat cards on dashboards.
 
