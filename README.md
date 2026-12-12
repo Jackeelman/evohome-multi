@@ -20,6 +20,7 @@ Evohome Multi lets you control and monitor **Honeywell evohome heating** in Home
 | System mode per location: Auto, Eco, Away, Day off, Custom, Off | Editing schedules (they are read and shown) |
 | Per zone: current temperature, setpoint, temporary or permanent override, back to schedule | Systems on the US Total Connect Comfort platform |
 | Current and next switchpoint per zone | Local control without internet (everything goes through the Honeywell cloud) |
+| Per zone: low battery and lost connection of radiator valves and sensor | Battery percentages (Honeywell does not report them) |
 
 ## Installation
 
@@ -44,7 +45,11 @@ Per location one **controller device**, with a separate **zone device** for each
 
 - **Controller** (`climate.<location>`): the system mode for the whole home. *Heat* is Auto, *Off* turns the heating off. Presets: `eco`, `away`, `home` (day off) and `Custom`, as far as your system supports them.
 - **Zones** (`climate.<location>_<zone>`): current temperature and setpoint. Presets: `none` (follows the schedule), `temporary` (until the next switchpoint) and `permanent`.
-- Extra attributes: `status` (setpoints, faults, mode, switchpoints) and `location`.
+- **Battery** (`binary_sensor.<location>_<zone>_battery`, per zone): *Low* when a radiator valve or the zone's sensor reports a low battery.
+- **Connectivity** (`binary_sensor.<location>_<zone>_connectivity`, per zone): *Disconnected* when the controller can no longer reach a radiator valve or the sensor of the zone.
+- Extra attributes: `status` (setpoints, faults, mode, switchpoints) and `location` on the climate entities; `faults` on the battery and connectivity sensors.
+
+Honeywell only reports *that* a battery is low, not how full it is. The battery and connectivity sensors are diagnostic entities: they appear on the zone's device page and can be used in automations, for example to send a notification when a battery runs low.
 
 The standard actions `climate.set_temperature`, `climate.set_hvac_mode` and `climate.set_preset_mode` work, and so do the standard thermostat cards on dashboards.
 
@@ -104,7 +109,7 @@ Note:
 
 - **"Too many requests"**: Honeywell has temporarily throttled the account. The integration waits by itself; raise the polling interval if it happens often.
 - **Sign-in fails**: check that you can sign in to the Total Connect Comfort app with the same details.
-- **A zone shows no temperature**: the zone's sensor is not reporting (flat battery or no connection). Look at the `activeFaults` in the zone's `status` attribute, and check the zone in the app.
+- **A zone shows no temperature**: the zone's sensor is not reporting (flat battery or no connection). Check the zone's battery and connectivity sensors, and the zone in the app.
 - Report bugs via [Issues](https://github.com/Jackeelman/evohome-multi/issues) and attach the diagnostics (**Settings → Devices & services → Evohome Multi → ⋮ → Download diagnostics**). Password, e-mail address and street address are left out of it.
 
 ## Development

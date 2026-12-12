@@ -552,3 +552,58 @@ async def test_unload_and_remove(hass: HomeAssistant, cloud: FakeCloud) -> None:
 
     assert await hass.config_entries.async_unload(entries[0].entry_id)
     assert await hass.config_entries.async_unload(entries[2].entry_id)
+
+
+# --- battery and connection sensors ---
+
+
+def bid(hass: HomeAssistant, unique_id: str) -> str:
+    """Return the entity id of a zone's binary sensor."""
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "binary_sensor", DOMAIN, unique_id
+    )
+    assert entity_id is not None
+    return entity_id
+
+
+async def test_battery_and_connectivity(
+    hass: HomeAssistant, cloud: FakeCloud, freezer: FrozenDateTimeFactory
+) -> None:
+    """Every zone reports a low battery and a lost connection from its faults."""
+    await _setup_all(hass)
+    battery = bid(hass, "1000002_battery")
+    connectivity = bid(hass, "1000002_connectivity")
+    assert hass.states.get(battery).state == "off"
+    assert hass.states.get(connectivity).state == "on"
+    assert hass.states.get(battery).attributes["device_class"] == "battery"
+    assert hass.states.get(connectivity).attributes["device_class"] == "connectivity"
+
+    # Both sensors belong to the zone's own device.
+    entities = er.async_get(hass)
+    zone_device = entities.async_get(zid(hass, "1000002")).device_id
+    assert entities.async_get(battery).device_id == zone_device
+    assert entities.async_get(connectivity).device_id == zone_device
+    assert entities.async_get(battery).entity_category == er.EntityCategory.DIAGNOSTIC
+
+    cloud.zone_status("1000002")["activeFaults"] = [
+        {"faultType": "TempZoneActuatorLowBattery", "since": "2026-12-12T10:24:03"},
+        {"faultType": "TempZoneSensorCommunicationLost", "since": "2026-12-12T10:24:03"},
+    ]
+    freezer.tick(timedelta(minutes=5, seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(battery).state == "on"
+    assert hass.states.get(battery).attributes["faults"] == ["TempZoneActuatorLowBattery"]
+    assert hass.states.get(connectivity).state == "off"
+    assert hass.states.get(connectivity).attributes["faults"] == [
+        "TempZoneSensorCommunicationLost"
+    ]
+    # Another zone is not affected.
+    assert hass.states.get(bid(hass, "1000003_battery")).state == "off"
+
+    cloud.zone_status("1000002")["activeFaults"] = []
+    freezer.tick(timedelta(minutes=5, seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get(battery).state == "off"
+    assert hass.states.get(connectivity).state == "on"

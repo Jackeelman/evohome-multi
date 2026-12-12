@@ -97,6 +97,35 @@ def zone_unique_id(zone: evo.Zone) -> str:
     return f"{zone.id}z" if zone.id == zone.tcs.id else zone.id
 
 
+def controller_device(
+    coordinator: EvoCoordinator, tcs: evo.ControlSystem
+) -> dict[str, Any]:
+    """Return the device of a controller, as keyword arguments."""
+    location = coordinator.location
+    name = location.name
+    if len(coordinator.systems) > 1:
+        name = f"{location.name} {tcs.id}"
+    return {
+        "identifiers": {(DOMAIN, tcs.id)},
+        "name": name,
+        "manufacturer": "Honeywell (Resideo)",
+        "model": str(tcs.model),
+        "serial_number": tcs.id,
+    }
+
+
+def zone_device(zone: evo.Zone, parent_device_id: str) -> DeviceInfo:
+    """Return the device of a zone: a part (child device) of its controller's.
+
+    Every zone is its own device, so it can have its own area.
+    """
+    return dr.ChildDeviceInfo(
+        identifiers={(DOMAIN, zone_unique_id(zone))},
+        name=zone.name,
+        parent_device_id=parent_device_id,
+    )
+
+
 def is_supported_zone(zone: evo.Zone) -> bool:
     """Return True for heating zones and thermostats."""
     return (
@@ -196,17 +225,7 @@ class EvoController(EvoClimateEntity):
         """Initialise the controller."""
         super().__init__(coordinator, tcs.id)
         self._tcs = tcs
-        location = coordinator.location
-        name = location.name
-        if len(coordinator.systems) > 1:
-            name = f"{location.name} {tcs.id}"
-        self.controller_device: dict[str, Any] = {
-            "identifiers": {(DOMAIN, tcs.id)},
-            "name": name,
-            "manufacturer": "Honeywell (Resideo)",
-            "model": str(tcs.model),
-            "serial_number": tcs.id,
-        }
+        self.controller_device = controller_device(coordinator, tcs)
         self._attr_device_info = DeviceInfo(**self.controller_device)
         self._modes = [m[SZ_SYSTEM_MODE] for m in tcs.allowed_system_modes]
         self._attr_preset_modes = [
@@ -319,13 +338,7 @@ class EvoZone(EvoClimateEntity):
         super().__init__(coordinator, zone_unique_id(zone))
         self._zone = zone
         self._tcs = zone.tcs
-        # Every zone is its own device (so it can have its own area): a part
-        # of the device of its controller.
-        self._attr_device_info = dr.ChildDeviceInfo(
-            identifiers={(DOMAIN, zone_unique_id(zone))},
-            name=zone.name,
-            parent_device_id=parent_device_id,
-        )
+        self._attr_device_info = zone_device(zone, parent_device_id)
         if coordinator.high_precision:
             self._attr_precision = PRECISION_TENTHS
         else:

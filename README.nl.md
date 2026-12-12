@@ -20,6 +20,7 @@ Met Evohome Multi bedien en bewaak je **Honeywell evohome-verwarming** in Home A
 | Systeemmodus per locatie: Auto, Eco, Afwezig, Vrije dag, Aangepast, Uit | Schema's aanpassen (ze worden wel gelezen en getoond) |
 | Per zone: actuele temperatuur, setpoint, tijdelijk of permanent aanpassen, terug naar schema | Systemen uit de Amerikaanse Total Connect Comfort-omgeving |
 | Huidig en volgend schakelpunt per zone | Lokale bediening zonder internet (alles gaat via de Honeywell-cloud) |
+| Per zone: lege batterij en verbroken verbinding van radiatorknoppen en sensor | Batterijpercentages (Honeywell geeft die niet door) |
 
 ## Installeren
 
@@ -42,7 +43,11 @@ Per locatie één **controller-apparaat** met daaronder per zone een eigen **zon
 
 - **Controller** (`climate.<locatie>`): de systeemmodus voor het hele huis. *Verwarmen* is Auto, *Uit* zet de verwarming uit. Presets: `eco`, `away`, `home` (vrije dag) en `Custom`, voor zover jouw systeem ze kent.
 - **Zones** (`climate.<locatie>_<zone>`): actuele temperatuur en setpoint. Presets: `none` (volgt het schema), `temporary` (tot het volgende schakelpunt) en `permanent`.
-- Extra attributen: `status` (setpoints, storingen, modus, schakelpunten) en `location`.
+- **Batterij** (`binary_sensor.<locatie>_<zone>_battery`, per zone): *Laag* als een radiatorknop of de sensor van de zone een bijna lege batterij meldt.
+- **Verbinding** (`binary_sensor.<locatie>_<zone>_connectivity`, per zone): *Verbroken* als de controller een radiatorknop of de sensor van de zone niet meer bereikt.
+- Extra attributen: `status` (setpoints, storingen, modus, schakelpunten) en `location` op de climate-entiteiten; `faults` op de batterij- en verbindingssensoren.
+
+Honeywell meldt alleen *dat* een batterij bijna leeg is, niet hoe vol hij is. De batterij- en verbindingssensoren zijn diagnose-entiteiten: ze staan op de apparaatpagina van de zone en zijn te gebruiken in automatiseringen, bijvoorbeeld voor een melding als een batterij bijna leeg is.
 
 De gewone acties `climate.set_temperature`, `climate.set_hvac_mode` en `climate.set_preset_mode` werken, dus ook de standaard thermostaatkaarten op dashboards.
 
@@ -102,7 +107,7 @@ Let op:
 
 - **"Te veel verzoeken"**: Honeywell heeft het account tijdelijk afgeremd. De integratie wacht vanzelf; zet het pollinterval hoger als het vaak gebeurt.
 - **Inloggen mislukt**: controleer of je met dezelfde gegevens in de Total Connect Comfort-app kunt inloggen.
-- **Een zone toont geen temperatuur**: de sensor van die zone geeft niets door (lege batterij of geen verbinding). Kijk naar `activeFaults` in het attribuut `status` van de zone en controleer de zone in de app.
+- **Een zone toont geen temperatuur**: de sensor van die zone geeft niets door (lege batterij of geen verbinding). Kijk naar de batterij- en verbindingssensor van de zone en controleer de zone in de app.
 - Meld fouten via [Issues](https://github.com/Jackeelman/evohome-multi/issues) en voeg de diagnostiek toe (**Instellingen → Apparaten en diensten → Evohome Multi → ⋮ → Diagnostiek downloaden**). Wachtwoord, e-mailadres en adres worden daaruit weggelaten.
 
 ## Ontwikkelen
