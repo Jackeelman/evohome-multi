@@ -6,7 +6,7 @@ Home Assistant-integratie voor **meerdere Honeywell evohome-systemen**: meerdere
 
 - Instellen via **Instellingen → Apparaten en diensten**, geen YAML. Elke locatie is een eigen item. Voeg een tweede account of locatie toe door de integratie nog een keer toe te voegen.
 - Locaties van hetzelfde account delen één login en één tokencache, zodat Honeywell niet extra vaak een aanmelding ziet.
-- Per locatie een apparaat met:
+- Per locatie een apparaat (de controller), met per zone een eigen onderdeel-apparaat. Zo kun je elke zone in zijn eigen ruimte zetten:
   - **Controller** (`climate.<locatie>`): de systeemmodus. *Verwarmen* = Auto, *Uit* = HeatingOff, presets `eco`, `away`, `home` (DayOff) en `Custom`, voor zover het systeem ze kent.
   - **Zones** (`climate.<locatie>_<zone>`): temperatuur, setpoint, presets `none` (schema), `temporary` (tot het volgende schakelpunt) en `permanent`.
 - Werkt hetzelfde als de ingebouwde integratie, met hetzelfde attribuut `status` (setpoints, faults, modus). Bestaande automatiseringen blijven daardoor werken. Elke entiteit heeft ook het attribuut `location`.

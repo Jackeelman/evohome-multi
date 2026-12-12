@@ -26,7 +26,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from pytest_homeassistant_custom_component.common import (
@@ -53,6 +53,13 @@ TITLES = {LOC_HOME: "Huis", LOC_HOLIDAY: "Vakantiehuis", LOC_PARENTS: "Ouders"}
 def evening(freezer: FrozenDateTimeFactory) -> None:
     """Run at a fixed time: 12 December, 15:00 in Amsterdam."""
     freezer.move_to("2026-12-12T14:00:00+00:00")
+
+
+def zid(hass: HomeAssistant, unique_id: str) -> str:
+    """Return the entity id of a zone (its name comes from its device)."""
+    entity_id = er.async_get(hass).async_get_entity_id(CLIMATE_DOMAIN, DOMAIN, unique_id)
+    assert entity_id is not None
+    return entity_id
 
 
 async def _add(hass: HomeAssistant, username: str, location_id: str) -> MockConfigEntry:
@@ -170,7 +177,7 @@ async def test_options(hass: HomeAssistant, cloud: FakeCloud) -> None:
     entry = await _add(hass, ACCOUNT_2, LOC_PARENTS)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    assert hass.states.get("climate.ouders_kamer").attributes["current_temperature"] == 20.3
+    assert hass.states.get(zid(hass, "6000002")).attributes["current_temperature"] == 20.3
 
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
@@ -179,7 +186,7 @@ async def test_options(hass: HomeAssistant, cloud: FakeCloud) -> None:
     assert result["type"] == "create_entry"
     await hass.async_block_till_done()
     assert entry.runtime_data.update_interval == timedelta(seconds=120)
-    assert hass.states.get("climate.ouders_kamer").attributes["current_temperature"] == 20.0
+    assert hass.states.get(zid(hass, "6000002")).attributes["current_temperature"] == 20.0
 
 
 # --- monitoring ---
@@ -191,14 +198,23 @@ async def test_three_locations_two_accounts(hass: HomeAssistant, cloud: FakeClou
 
     for entity_id in (
         "climate.huis",
-        "climate.huis_woonkamer",
-        "climate.huis_slaapkamer",
+        zid(hass, "1000002"),
+        zid(hass, "1000003"),
         "climate.vakantiehuis",
-        "climate.vakantiehuis_woonkamer",
+        zid(hass, "5000002"),
         "climate.ouders",
-        "climate.ouders_kamer",
+        zid(hass, "6000002"),
     ):
         assert hass.states.get(entity_id) is not None, entity_id
+
+    # every zone is its own device, under the controller of its location
+    devices, entities = dr.async_get(hass), er.async_get(hass)
+    controller = devices.async_get(entities.async_get("climate.huis").device_id)
+    zone = devices.async_get(entities.async_get(zid(hass, "1000002")).device_id)
+    assert controller.name == "Huis"
+    assert zone.name == "Woonkamer"
+    assert zone.id != controller.id
+    assert zone.parent_device_id == controller.id
 
     ctl = hass.states.get("climate.huis")
     assert ctl.state == "heat"
@@ -207,7 +223,7 @@ async def test_three_locations_two_accounts(hass: HomeAssistant, cloud: FakeClou
     assert ctl.attributes["location"] == "Huis"
     assert ctl.attributes["current_temperature"] == 20.0
 
-    zone = hass.states.get("climate.huis_woonkamer")
+    zone = hass.states.get(zid(hass, "1000002"))
     assert zone.state == "heat"
     assert zone.attributes[ATTR_TEMPERATURE] == 21.0
     assert zone.attributes["current_temperature"] == 20.3  # high precision
@@ -233,7 +249,7 @@ async def test_polling_and_schedule_cache(
     freezer.tick(timedelta(minutes=5, seconds=1))
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
-    assert hass.states.get("climate.huis_woonkamer").attributes["current_temperature"] == 18.8
+    assert hass.states.get(zid(hass, "1000002")).attributes["current_temperature"] == 18.8
     assert sum(1 for u in cloud.gets if u.endswith("/schedule")) == schedules
 
 
@@ -246,13 +262,13 @@ async def test_rate_limit_marks_unavailable(
     freezer.tick(timedelta(minutes=5, seconds=1))
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
-    assert hass.states.get("climate.huis_woonkamer").state == STATE_UNAVAILABLE
+    assert hass.states.get(zid(hass, "1000002")).state == STATE_UNAVAILABLE
 
     cloud.rate_limited = False
     freezer.tick(timedelta(minutes=5, seconds=1))
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
-    assert hass.states.get("climate.huis_woonkamer").state == "heat"
+    assert hass.states.get(zid(hass, "1000002")).state == "heat"
 
 
 # --- control ---
@@ -264,7 +280,7 @@ async def test_zone_set_temperature(hass: HomeAssistant, cloud: FakeCloud) -> No
     await hass.services.async_call(
         CLIMATE_DOMAIN,
         SERVICE_SET_TEMPERATURE,
-        {ATTR_ENTITY_ID: "climate.ouders_kamer", ATTR_TEMPERATURE: 19.5},
+        {ATTR_ENTITY_ID: zid(hass, "6000002"), ATTR_TEMPERATURE: 19.5},
         blocking=True,
     )
     username, url, body = cloud.puts[-1]
@@ -274,7 +290,7 @@ async def test_zone_set_temperature(hass: HomeAssistant, cloud: FakeCloud) -> No
     assert body["heatSetpointValue"] == 19.5
     assert body["timeUntil"].startswith("2026-12-12T22:00:00")  # 23:00 in Amsterdam
     await hass.async_block_till_done()
-    state = hass.states.get("climate.ouders_kamer")
+    state = hass.states.get(zid(hass, "6000002"))
     assert state.attributes[ATTR_TEMPERATURE] == 19.5
     assert state.attributes["preset_mode"] == "temporary"
 
@@ -287,7 +303,7 @@ async def test_zone_off_and_back(
     await hass.services.async_call(
         CLIMATE_DOMAIN,
         SERVICE_SET_HVAC_MODE,
-        {ATTR_ENTITY_ID: "climate.huis_slaapkamer", ATTR_HVAC_MODE: "off"},
+        {ATTR_ENTITY_ID: zid(hass, "1000003"), ATTR_HVAC_MODE: "off"},
         blocking=True,
     )
     assert cloud.puts[-1][2] == {
@@ -295,12 +311,12 @@ async def test_zone_off_and_back(
         "heatSetpointValue": 5.0,
     }
     await hass.async_block_till_done()
-    assert hass.states.get("climate.huis_slaapkamer").state == "off"
+    assert hass.states.get(zid(hass, "1000003")).state == "off"
 
     await hass.services.async_call(
         CLIMATE_DOMAIN,
         SERVICE_SET_HVAC_MODE,
-        {ATTR_ENTITY_ID: "climate.huis_slaapkamer", ATTR_HVAC_MODE: "heat"},
+        {ATTR_ENTITY_ID: zid(hass, "1000003"), ATTR_HVAC_MODE: "heat"},
         blocking=True,
     )
     assert cloud.puts[-1][2]["setpointMode"] == "FollowSchedule"
@@ -308,7 +324,7 @@ async def test_zone_off_and_back(
     freezer.tick(timedelta(seconds=11))
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
-    assert hass.states.get("climate.huis_slaapkamer").state == "heat"
+    assert hass.states.get(zid(hass, "1000003")).state == "heat"
 
 
 async def test_controller_modes(hass: HomeAssistant, cloud: FakeCloud) -> None:
@@ -379,7 +395,7 @@ async def test_services(hass: HomeAssistant, cloud: FakeCloud) -> None:
         await hass.services.async_call(
             DOMAIN,
             "set_system_mode",
-            {ATTR_ENTITY_ID: "climate.ouders_kamer", "mode": "Auto"},
+            {ATTR_ENTITY_ID: zid(hass, "6000002"), "mode": "Auto"},
             blocking=True,
         )
 
@@ -391,7 +407,7 @@ async def test_services(hass: HomeAssistant, cloud: FakeCloud) -> None:
     await hass.services.async_call(
         DOMAIN,
         "set_zone_override",
-        {ATTR_ENTITY_ID: "climate.huis_woonkamer", "setpoint": 22, "duration": "01:30:00"},
+        {ATTR_ENTITY_ID: zid(hass, "1000002"), "setpoint": 22, "duration": "01:30:00"},
         blocking=True,
     )
     _, url, body = cloud.puts[-1]
@@ -402,7 +418,7 @@ async def test_services(hass: HomeAssistant, cloud: FakeCloud) -> None:
     await hass.services.async_call(
         DOMAIN,
         "set_zone_override",
-        {ATTR_ENTITY_ID: "climate.huis_woonkamer", "setpoint": 18},
+        {ATTR_ENTITY_ID: zid(hass, "1000002"), "setpoint": 18},
         blocking=True,
     )
     assert cloud.puts[-1][2]["setpointMode"] == "PermanentOverride"
@@ -410,7 +426,7 @@ async def test_services(hass: HomeAssistant, cloud: FakeCloud) -> None:
     await hass.services.async_call(
         DOMAIN,
         "clear_zone_override",
-        {ATTR_ENTITY_ID: "climate.huis_woonkamer"},
+        {ATTR_ENTITY_ID: zid(hass, "1000002")},
         blocking=True,
     )
     assert cloud.puts[-1][2]["setpointMode"] == "FollowSchedule"
@@ -451,9 +467,9 @@ async def test_adopt_legacy_entities_at_startup(
     assert hass.states.get("climate.cv_woonkamer").attributes[ATTR_TEMPERATURE] == 21.0
     assert hass.states.get("climate.mijn_cv").state == "heat"
     assert hass.states.get("climate.huis") is None
-    assert hass.states.get("climate.huis_woonkamer") is None
+    assert zid(hass, "1000002") == "climate.cv_woonkamer"  # no second entity
     # The other zone was not known before: it gets a new id.
-    assert hass.states.get("climate.huis_slaapkamer") is not None
+    assert hass.states.get(zid(hass, "1000003")) is not None
 
 
 async def test_adopt_legacy_entities_after_startup(

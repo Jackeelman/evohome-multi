@@ -10,5 +10,5 @@
   "issue_tracker": "https://github.com/Jackeelman/evohome-multi/issues",
   "loggers": ["evohomeasync", "evohomeasync2"],
   "requirements": ["evohome-async>=3.4.0"],
-  "version": "0.1.2"
+  "version": "0.1.3"
 }

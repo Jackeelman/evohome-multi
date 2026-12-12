@@ -36,6 +36,7 @@ from homeassistant.components.climate import (
 from homeassistant.const import ATTR_TEMPERATURE, PRECISION_TENTHS, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -111,12 +112,19 @@ async def async_setup_entry(
 ) -> None:
     """Create the controller(s) and zones of a location."""
     coordinator = entry.runtime_data
+    devices = dr.async_get(hass)
     entities: list[EvoController | EvoZone] = []
     for tcs in coordinator.systems:
-        entities.append(EvoController(coordinator, tcs))
+        controller = EvoController(coordinator, tcs)
+        entities.append(controller)
+        # The zones are parts (child devices) of the controller's device, which
+        # must therefore exist first.
+        parent = devices.async_get_or_create(
+            config_entry_id=entry.entry_id, **controller.controller_device
+        )
         for zone in tcs.zones:
             if is_supported_zone(zone):
-                entities.append(EvoZone(coordinator, zone))
+                entities.append(EvoZone(coordinator, zone, parent.id))
             else:
                 _LOGGER.warning(
                     "Zone %s (%s, %s) overgeslagen: onbekend zonetype",
@@ -192,13 +200,14 @@ class EvoController(EvoClimateEntity):
         name = location.name
         if len(coordinator.systems) > 1:
             name = f"{location.name} {tcs.id}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, tcs.id)},
-            name=name,
-            manufacturer="Honeywell (Resideo)",
-            model=str(tcs.model),
-            serial_number=tcs.id,
-        )
+        self.controller_device: dict[str, Any] = {
+            "identifiers": {(DOMAIN, tcs.id)},
+            "name": name,
+            "manufacturer": "Honeywell (Resideo)",
+            "model": str(tcs.model),
+            "serial_number": tcs.id,
+        }
+        self._attr_device_info = DeviceInfo(**self.controller_device)
         self._modes = [m[SZ_SYSTEM_MODE] for m in tcs.allowed_system_modes]
         self._attr_preset_modes = [
             TCS_PRESET_TO_HA[m] for m in self._modes if m in TCS_PRESET_TO_HA
@@ -303,23 +312,24 @@ class EvoZone(EvoClimateEntity):
         | ClimateEntityFeature.TURN_ON
     )
 
-    def __init__(self, coordinator: EvoCoordinator, zone: evo.Zone) -> None:
+    def __init__(
+        self, coordinator: EvoCoordinator, zone: evo.Zone, parent_device_id: str
+    ) -> None:
         """Initialise the zone."""
         super().__init__(coordinator, zone_unique_id(zone))
         self._zone = zone
         self._tcs = zone.tcs
-        # Zones belong to the device of their location, so their entity ids
-        # start with the location: two houses can both have a "Woonkamer".
-        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, zone.tcs.id)})
+        # Every zone is its own device (so it can have its own area): a part
+        # of the device of its controller.
+        self._attr_device_info = dr.ChildDeviceInfo(
+            identifiers={(DOMAIN, zone_unique_id(zone))},
+            name=zone.name,
+            parent_device_id=parent_device_id,
+        )
         if coordinator.high_precision:
             self._attr_precision = PRECISION_TENTHS
         else:
             self._attr_precision = zone.setpoint_capabilities["value_resolution"]
-
-    @property
-    def name(self) -> str:
-        """Return the zone name (it can be renamed on the controller)."""
-        return self._zone.name
 
     @property
     def native_current_temperature(self) -> float | None:
