@@ -1,117 +1,119 @@
 # Evohome Multi
 
-*English:* a Home Assistant integration for **one or more Honeywell evohome heating systems**: any number of Total Connect Comfort accounts, each with one or more locations. Every location gets a controller entity and every zone its own device. **Hot water (DHW / water heater) is not supported.** It can replace the built-in `evohome` integration, which handles one location of one account and is set up in YAML. Requires Home Assistant 2026.12 or newer. Set up from **Settings → Devices & services**; the user interface is available in English and Dutch.
+🇳🇱 [Nederlandse versie](README.nl.md)
 
-Met Evohome Multi bedien en bewaak je **Honeywell evohome-verwarming** in Home Assistant. Dat kan één huis zijn, maar ook meerdere: een tweede woning, een vakantiehuis, een appartement dat je verhuurt, of het systeem van familie met een eigen account. Elk systeem verschijnt als een eigen apparaat met daaronder elke zone, zodat je ze in de juiste ruimtes kunt zetten, op dashboards kunt tonen en in automatiseringen kunt gebruiken.
+Evohome Multi lets you control and monitor **Honeywell evohome heating** in Home Assistant. That can be one home, or several: a second home, a holiday home, an apartment you rent out, or a relative's system on its own account. Each system shows up as its own device with every zone beneath it, so you can put zones in the right areas, show them on dashboards and use them in automations.
 
-> Dit is een onofficiële integratie. Honeywell en Resideo zijn niet betrokken bij dit project.
+> This is an unofficial integration. Honeywell and Resideo are not involved in this project.
 
-## Wat heb je nodig
+## What you need
 
-- Een **evohome-systeem** dat je in de app *Total Connect Comfort* (de internationale/Europese versie) kunt bedienen.
-- Het **e-mailadres en wachtwoord** van dat account. Je vult ze in Home Assistant in; ze worden alleen naar Honeywell gestuurd.
-- **Home Assistant 2026.12** of nieuwer.
+- An **evohome system** you can control in the *Total Connect Comfort* app (the international/European version).
+- The **e-mail address and password** of that account. You enter them in Home Assistant; they are only sent to Honeywell.
+- **Home Assistant 2026.12** or newer.
 
-## Wat kan het wel en niet
+## What it can and cannot do
 
-| Wel | Niet |
+| Supported | Not supported |
 | --- | --- |
-| Meerdere accounts naast elkaar, elk met één of meer locaties | **Warm water / boiler (DHW, water heater)**: wordt niet ondersteund en verschijnt niet in Home Assistant |
-| Systeemmodus per locatie: Auto, Eco, Afwezig, Vrije dag, Aangepast, Uit | Schema's aanpassen (ze worden wel gelezen en getoond) |
-| Per zone: actuele temperatuur, setpoint, tijdelijk of permanent aanpassen, terug naar schema | Systemen uit de Amerikaanse Total Connect Comfort-omgeving |
-| Huidig en volgend schakelpunt per zone | Lokale bediening zonder internet (alles gaat via de Honeywell-cloud) |
+| Several accounts side by side, each with one or more locations | **Hot water / boiler (DHW, water heater)**: not supported and does not appear in Home Assistant |
+| System mode per location: Auto, Eco, Away, Day off, Custom, Off | Editing schedules (they are read and shown) |
+| Per zone: current temperature, setpoint, temporary or permanent override, back to schedule | Systems on the US Total Connect Comfort platform |
+| Current and next switchpoint per zone | Local control without internet (everything goes through the Honeywell cloud) |
 
-## Installeren
+## Installation
 
-**Via de Marketplace (HACS):** zoek *Evohome Multi* en installeer hem. Staat hij er (nog) niet tussen, voeg deze repository dan toe als *Custom repository* (type Integratie). Herstart daarna Home Assistant.
+**Via the Marketplace (HACS):** search for *Evohome Multi* and install it. If it is not listed (yet), add this repository as a *Custom repository* (type Integration). Then restart Home Assistant.
 
-**Handmatig:** kopieer `custom_components/evohome_multi` naar `/config/custom_components/evohome_multi` en herstart Home Assistant.
+**Manually:** copy `custom_components/evohome_multi` to `/config/custom_components/evohome_multi` and restart Home Assistant.
 
-## Instellen
+## Setup
 
-1. Ga naar **Instellingen → Apparaten en diensten → Integratie toevoegen** en kies **Evohome Multi**.
-2. Log in met je Total Connect Comfort-account.
-3. Heeft het account meerdere locaties, kies er dan één. Elke locatie wordt een eigen item.
-4. Voor een volgende locatie of een ander account voeg je de integratie gewoon nog een keer toe.
+1. Go to **Settings → Devices & services → Add integration** and choose **Evohome Multi**.
+2. Sign in with your Total Connect Comfort account.
+3. If the account has several locations, pick one. Each location becomes its own entry.
+4. For another location or another account, simply add the integration again.
 
-Locaties van hetzelfde account delen één aanmelding, zodat Honeywell niet extra vaak een login ziet. Verander je het wachtwoord, dan vraagt Home Assistant één keer om het nieuwe; dat geldt dan voor alle locaties van dat account.
+Locations of the same account share one sign-in, so Honeywell does not see extra logins. If you change the password, Home Assistant asks for the new one once, and it then applies to every location of that account.
 
-## Wat je krijgt
+The user interface is available in English and Dutch.
 
-Per locatie één **controller-apparaat** met daaronder per zone een eigen **zone-apparaat**. Zet elk zone-apparaat in de ruimte waar die zone hoort.
+## What you get
 
-- **Controller** (`climate.<locatie>`): de systeemmodus voor het hele huis. *Verwarmen* is Auto, *Uit* zet de verwarming uit. Presets: `eco`, `away`, `home` (vrije dag) en `Custom`, voor zover jouw systeem ze kent.
-- **Zones** (`climate.<locatie>_<zone>`): actuele temperatuur en setpoint. Presets: `none` (volgt het schema), `temporary` (tot het volgende schakelpunt) en `permanent`.
-- Extra attributen: `status` (setpoints, storingen, modus, schakelpunten) en `location`.
+Per location one **controller device**, with a separate **zone device** for each zone beneath it. Put each zone device in the area the zone belongs to.
 
-De gewone acties `climate.set_temperature`, `climate.set_hvac_mode` en `climate.set_preset_mode` werken, dus ook de standaard thermostaatkaarten op dashboards.
+- **Controller** (`climate.<location>`): the system mode for the whole home. *Heat* is Auto, *Off* turns the heating off. Presets: `eco`, `away`, `home` (day off) and `Custom`, as far as your system supports them.
+- **Zones** (`climate.<location>_<zone>`): current temperature and setpoint. Presets: `none` (follows the schedule), `temporary` (until the next switchpoint) and `permanent`.
+- Extra attributes: `status` (setpoints, faults, mode, switchpoints) and `location`.
 
-## Acties
+The standard actions `climate.set_temperature`, `climate.set_hvac_mode` and `climate.set_preset_mode` work, and so do the standard thermostat cards on dashboards.
 
-Voor wat de standaard climate-acties niet kunnen. Ze werken op de gekozen entiteiten, dus ook op meerdere systemen tegelijk:
+## Actions
 
-| Actie | Op | Wat |
+For what the standard climate actions cannot do. They act on the chosen entities, so also on several systems at once:
+
+| Action | Target | What it does |
 | --- | --- | --- |
-| `evohome_multi.set_system_mode` | controller | `mode` (Auto, AutoWithEco, Away, DayOff, Custom, HeatingOff), optioneel `duration` (alleen AutoWithEco, max 24 u) of `period` (Away/DayOff/Custom, 1-99 dagen) |
-| `evohome_multi.reset_system` | controller | Auto en alle zones terug op schema |
-| `evohome_multi.refresh_system` | controller of zone | direct verversen, schema's inbegrepen |
-| `evohome_multi.set_zone_override` | zone | `setpoint`, optioneel `duration` (0 = tot volgend schakelpunt, leeg = permanent) |
-| `evohome_multi.clear_zone_override` | zone | terug naar schema |
+| `evohome_multi.set_system_mode` | controller | `mode` (Auto, AutoWithEco, Away, DayOff, Custom, HeatingOff), optional `duration` (AutoWithEco only, max 24 h) or `period` (Away/DayOff/Custom, 1-99 days) |
+| `evohome_multi.reset_system` | controller | Auto, and every zone back to its schedule |
+| `evohome_multi.refresh_system` | controller or zone | refresh now, schedules included |
+| `evohome_multi.set_zone_override` | zone | `setpoint`, optional `duration` (0 = until the next switchpoint, empty = permanent) |
+| `evohome_multi.clear_zone_override` | zone | back to the schedule |
 
-Voorbeeld: het vakantiehuis een week op afwezig.
+Example: the holiday home on Away for a week.
 
 ```yaml
 action: evohome_multi.set_system_mode
 target:
-  entity_id: climate.vakantiehuis
+  entity_id: climate.holiday_home
 data:
   mode: Away
   period:
     days: 7
 ```
 
-## Opties
+## Options
 
-Per locatie onder **Configureren**:
+Per location under **Configure**:
 
-- **Pollinterval** (standaard 300 s, minimaal 60 s). Honeywell blokkeert te veel verzoeken en telt alle locaties van een account bij elkaar op. Ga met meerdere locaties dus niet te laag.
-- **Temperaturen in tienden van een graad**: kost één extra verzoek per account per interval.
+- **Polling interval** (default 300 s, minimum 60 s). Honeywell blocks too many requests and counts all locations of an account together, so do not go too low with several locations.
+- **Temperatures in tenths of a degree**: costs one extra request per account per interval.
 
-Schema's worden hooguit eens per 6 uur opgehaald; het huidige en volgende schakelpunt berekent de integratie zelf. Zo blijft het aantal verzoeken laag, ook met veel zones.
+Schedules are fetched at most once every 6 hours; the integration works out the current and next switchpoint itself. This keeps the number of requests low, even with many zones.
 
-## Overstappen van de ingebouwde evohome-integratie
+## Switching from the built-in evohome integration
 
-Gebruik je nu de ingebouwde `evohome`-integratie (via YAML)? Evohome Multi kan de bestaande entiteiten overnemen: dezelfde entity_id, naam, ruimte en geschiedenis, zodat automatiseringen blijven werken.
+Are you using the built-in `evohome` integration (via YAML)? Evohome Multi can take over the existing entities: the same entity_id, name, area and history, so your automations keep working.
 
-1. Maak een back-up van Home Assistant.
-2. Installeer Evohome Multi (zie boven).
-3. Haal het blok `evohome:` uit `configuration.yaml` en herstart Home Assistant. De evohome-entiteiten staan nu op *niet beschikbaar*. **Verwijder ze niet**, anders valt er niets meer over te nemen.
-4. Voeg Evohome Multi toe met hetzelfde account en dezelfde locatie.
-5. De controller en zones worden overgenomen en werken direct weer.
-6. Voeg daarna eventueel andere locaties en accounts toe.
+1. Make a backup of Home Assistant.
+2. Install Evohome Multi (see above).
+3. Remove the `evohome:` block from `configuration.yaml` and restart Home Assistant. The evohome entities are now *unavailable*. **Do not delete them**, or there is nothing left to take over.
+4. Add Evohome Multi with the same account and the same location.
+5. The controller and zones are taken over and work again straight away.
+6. Then add any other locations and accounts.
 
-Draait de oude integratie nog, dan neemt Evohome Multi niets over en meldt hij welke entiteiten nog bij `evohome` horen.
+If the old integration is still running, Evohome Multi takes nothing over and tells you which entities still belong to `evohome`.
 
-Let op:
+Note:
 
-- Staan de oude entiteiten in een ruimte, dan kan Home Assistant bij het overnemen een nieuwe entity_id voorstellen. Controleer de ids na het overstappen en zet ze zo nodig terug via de entiteit-instellingen.
-- De acties heten nu `evohome_multi.*` in plaats van `evohome.*` en kiezen hun doel via `target`. `evohome.refresh_system` wordt `evohome_multi.refresh_system` met de controller als doel.
-- Warm water uit de oude integratie komt niet terug.
+- If the old entities are assigned to an area, Home Assistant may suggest a new entity_id during the takeover. Check the ids after switching and change them back in the entity settings if needed.
+- The actions are now called `evohome_multi.*` instead of `evohome.*` and choose their target with `target`. `evohome.refresh_system` becomes `evohome_multi.refresh_system` with the controller as its target.
+- Hot water from the old integration does not come back.
 
-## Problemen
+## Troubleshooting
 
-- **"Te veel verzoeken"**: Honeywell heeft het account tijdelijk afgeremd. De integratie wacht vanzelf; zet het pollinterval hoger als het vaak gebeurt.
-- **Inloggen mislukt**: controleer of je met dezelfde gegevens in de Total Connect Comfort-app kunt inloggen.
-- **Een zone toont geen temperatuur**: de sensor van die zone geeft niets door (lege batterij of geen verbinding). Controleer de zone in de app.
-- Meld fouten via [Issues](https://github.com/Jackeelman/evohome-multi/issues) en voeg de diagnostiek toe (**Instellingen → Apparaten en diensten → Evohome Multi → ⋮ → Diagnostiek downloaden**). Wachtwoord, e-mailadres en adres worden daaruit weggelaten.
+- **"Too many requests"**: Honeywell has temporarily throttled the account. The integration waits by itself; raise the polling interval if it happens often.
+- **Sign-in fails**: check that you can sign in to the Total Connect Comfort app with the same details.
+- **A zone shows no temperature**: the zone's sensor is not reporting (flat battery or no connection). Look at the `activeFaults` in the zone's `status` attribute, and check the zone in the app.
+- Report bugs via [Issues](https://github.com/Jackeelman/evohome-multi/issues) and attach the diagnostics (**Settings → Devices & services → Evohome Multi → ⋮ → Download diagnostics**). Password, e-mail address and street address are left out of it.
 
-## Ontwikkelen
+## Development
 
 ```bash
 pip install pytest-homeassistant-custom-component "evohome-async>=3.4.0"
 pytest
 ```
 
-De tests draaien in een echte HA-core tegen een nagebootste Honeywell-cloud met twee accounts en drie locaties (`tests/conftest.py`).
+The tests run in a real Home Assistant core against a simulated Honeywell cloud with two accounts and three locations (`tests/conftest.py`).
 
-Het gedrag van de controller en de zones volgt de evohome-integratie van Home Assistant. Net als Home Assistant valt deze integratie onder de Apache-2.0-licentie (zie `LICENSE`).
+The behaviour of the controller and the zones follows Home Assistant's own evohome integration. Like Home Assistant, this integration is licensed under Apache-2.0 (see `LICENSE`).
