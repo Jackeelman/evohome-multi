@@ -1,0 +1,534 @@
+"""Tests in a real Home Assistant core against the fake cloud."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+from freezegun.api import FrozenDateTimeFactory
+import pytest
+
+from homeassistant import config_entries
+from homeassistant.components.climate import (
+    ATTR_HVAC_MODE,
+    ATTR_PRESET_MODE,
+    DOMAIN as CLIMATE_DOMAIN,
+    SERVICE_SET_HVAC_MODE,
+    SERVICE_SET_PRESET_MODE,
+    SERVICE_SET_TEMPERATURE,
+)
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    ATTR_RESTORED,
+    ATTR_TEMPERATURE,
+    CONF_PASSWORD,
+    CONF_USERNAME,
+    STATE_UNAVAILABLE,
+)
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
+
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
+
+from custom_components.evohome_multi.const import CONF_LOCATION_ID, DOMAIN
+
+from .conftest import (
+    ACCOUNT_1,
+    ACCOUNT_2,
+    LOC_HOLIDAY,
+    LOC_HOME,
+    LOC_PARENTS,
+    FakeCloud,
+)
+
+PASSWORDS = {ACCOUNT_1: "geheim", ACCOUNT_2: "wachtwoord"}
+TITLES = {LOC_HOME: "Huis", LOC_HOLIDAY: "Vakantiehuis", LOC_PARENTS: "Ouders"}
+
+
+@pytest.fixture(autouse=True)
+def evening(freezer: FrozenDateTimeFactory) -> None:
+    """Run at a fixed time: 12 December, 15:00 in Amsterdam."""
+    freezer.move_to("2026-12-12T14:00:00+00:00")
+
+
+async def _add(hass: HomeAssistant, username: str, location_id: str) -> MockConfigEntry:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=TITLES[location_id],
+        unique_id=location_id,
+        data={
+            CONF_USERNAME: username,
+            CONF_PASSWORD: PASSWORDS[username],
+            CONF_LOCATION_ID: location_id,
+        },
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+async def _setup_all(hass: HomeAssistant) -> list[MockConfigEntry]:
+    entries = [
+        await _add(hass, ACCOUNT_1, LOC_HOME),
+        await _add(hass, ACCOUNT_1, LOC_HOLIDAY),
+        await _add(hass, ACCOUNT_2, LOC_PARENTS),
+    ]
+    # Setting up the first entry sets up the integration with all its entries.
+    assert await hass.config_entries.async_setup(entries[0].entry_id)
+    await hass.async_block_till_done()
+    assert all(e.state is config_entries.ConfigEntryState.LOADED for e in entries)
+    return entries
+
+
+# --- config flow ---
+
+
+async def test_flow_choose_location(hass: HomeAssistant, cloud: FakeCloud) -> None:
+    """An account with two locations asks which one; the second is added directly."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["step_id"] == "user"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_USERNAME: ACCOUNT_1, CONF_PASSWORD: "geheim"}
+    )
+    assert result["step_id"] == "location"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_LOCATION_ID: LOC_HOLIDAY}
+    )
+    assert result["type"] == "create_entry"
+    assert result["title"] == "Vakantiehuis"
+    assert result["data"][CONF_LOCATION_ID] == LOC_HOLIDAY
+    await hass.async_block_till_done()
+
+    # Only one location left: no question.
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_USERNAME: ACCOUNT_1, CONF_PASSWORD: "geheim"}
+    )
+    assert result["type"] == "create_entry"
+    assert result["title"] == "Huis"
+    await hass.async_block_till_done()
+
+    # All added.
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_USERNAME: ACCOUNT_1, CONF_PASSWORD: "geheim"}
+    )
+    assert result["type"] == "abort"
+    assert result["reason"] == "already_configured"
+
+    # A second account next to it.
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_USERNAME: ACCOUNT_2, CONF_PASSWORD: "wachtwoord"}
+    )
+    assert result["type"] == "create_entry"
+    assert result["title"] == "Ouders"
+    await hass.async_block_till_done()
+
+    entries = hass.config_entries.async_entries(DOMAIN)
+    assert len(entries) == 3
+    assert all(e.state is config_entries.ConfigEntryState.LOADED for e in entries)
+
+
+async def test_flow_wrong_password(hass: HomeAssistant, cloud: FakeCloud) -> None:
+    """A wrong password gives an error and lets you try again."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_USERNAME: ACCOUNT_2, CONF_PASSWORD: "fout"}
+    )
+    assert result["type"] == "form"
+    assert result["errors"] == {"base": "invalid_auth"}
+
+
+async def test_flow_rate_limited(hass: HomeAssistant, cloud: FakeCloud) -> None:
+    """A rate limit is reported as such."""
+    cloud.rate_limited = True
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_USERNAME: ACCOUNT_2, CONF_PASSWORD: "wachtwoord"}
+    )
+    assert result["errors"] == {"base": "rate_limit"}
+
+
+async def test_options(hass: HomeAssistant, cloud: FakeCloud) -> None:
+    """The options change the polling interval and precision."""
+    entry = await _add(hass, ACCOUNT_2, LOC_PARENTS)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("climate.ouders_kamer").attributes["current_temperature"] == 20.3
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"scan_interval": 120, "high_precision": False}
+    )
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    assert entry.runtime_data.update_interval == timedelta(seconds=120)
+    assert hass.states.get("climate.ouders_kamer").attributes["current_temperature"] == 20.0
+
+
+# --- monitoring ---
+
+
+async def test_three_locations_two_accounts(hass: HomeAssistant, cloud: FakeCloud) -> None:
+    """All systems show up; locations of one account share one login."""
+    await _setup_all(hass)
+
+    for entity_id in (
+        "climate.huis",
+        "climate.huis_woonkamer",
+        "climate.huis_slaapkamer",
+        "climate.vakantiehuis",
+        "climate.vakantiehuis_woonkamer",
+        "climate.ouders",
+        "climate.ouders_kamer",
+    ):
+        assert hass.states.get(entity_id) is not None, entity_id
+
+    ctl = hass.states.get("climate.huis")
+    assert ctl.state == "heat"
+    assert ctl.attributes["status"]["system_id"] == "1000001"
+    assert ctl.attributes["status"]["system_mode_status"]["mode"] == "Auto"
+    assert ctl.attributes["location"] == "Huis"
+    assert ctl.attributes["current_temperature"] == 20.0
+
+    zone = hass.states.get("climate.huis_woonkamer")
+    assert zone.state == "heat"
+    assert zone.attributes[ATTR_TEMPERATURE] == 21.0
+    assert zone.attributes["current_temperature"] == 20.3  # high precision
+    assert zone.attributes["preset_mode"] == "none"
+    status = zone.attributes["status"]
+    assert status["zone_id"] == "1000002"
+    assert status["setpoints"]["next_sp_temp"] == 16.0
+    assert status["setpoint_status"]["setpoint_mode"] == "FollowSchedule"
+
+    assert cloud.logins.count(ACCOUNT_1) == 1
+    assert cloud.logins.count(ACCOUNT_2) == 1
+
+
+async def test_polling_and_schedule_cache(
+    hass: HomeAssistant, cloud: FakeCloud, freezer: FrozenDateTimeFactory
+) -> None:
+    """Status is polled every interval, schedules only every few hours."""
+    await _setup_all(hass)
+    schedules = sum(1 for u in cloud.gets if u.endswith("/schedule"))
+    assert schedules == 4  # one per zone
+
+    cloud.zone_status("1000002")["temperatureStatus"]["temperature"] = 18.5
+    freezer.tick(timedelta(minutes=5, seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get("climate.huis_woonkamer").attributes["current_temperature"] == 18.8
+    assert sum(1 for u in cloud.gets if u.endswith("/schedule")) == schedules
+
+
+async def test_rate_limit_marks_unavailable(
+    hass: HomeAssistant, cloud: FakeCloud, freezer: FrozenDateTimeFactory
+) -> None:
+    """When Honeywell refuses requests, the entities become unavailable."""
+    await _setup_all(hass)
+    cloud.rate_limited = True
+    freezer.tick(timedelta(minutes=5, seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get("climate.huis_woonkamer").state == STATE_UNAVAILABLE
+
+    cloud.rate_limited = False
+    freezer.tick(timedelta(minutes=5, seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get("climate.huis_woonkamer").state == "heat"
+
+
+# --- control ---
+
+
+async def test_zone_set_temperature(hass: HomeAssistant, cloud: FakeCloud) -> None:
+    """A new setpoint lasts until the next switchpoint (23:00 local)."""
+    await _setup_all(hass)
+    await hass.services.async_call(
+        CLIMATE_DOMAIN,
+        SERVICE_SET_TEMPERATURE,
+        {ATTR_ENTITY_ID: "climate.ouders_kamer", ATTR_TEMPERATURE: 19.5},
+        blocking=True,
+    )
+    username, url, body = cloud.puts[-1]
+    assert username == ACCOUNT_2
+    assert url == "temperatureZone/6000002/heatSetpoint"
+    assert body["setpointMode"] == "TemporaryOverride"
+    assert body["heatSetpointValue"] == 19.5
+    assert body["timeUntil"].startswith("2026-12-12T22:00:00")  # 23:00 in Amsterdam
+    await hass.async_block_till_done()
+    state = hass.states.get("climate.ouders_kamer")
+    assert state.attributes[ATTR_TEMPERATURE] == 19.5
+    assert state.attributes["preset_mode"] == "temporary"
+
+
+async def test_zone_off_and_back(
+    hass: HomeAssistant, cloud: FakeCloud, freezer: FrozenDateTimeFactory
+) -> None:
+    """Off sets the minimum permanently; heat returns to the schedule."""
+    await _setup_all(hass)
+    await hass.services.async_call(
+        CLIMATE_DOMAIN,
+        SERVICE_SET_HVAC_MODE,
+        {ATTR_ENTITY_ID: "climate.huis_slaapkamer", ATTR_HVAC_MODE: "off"},
+        blocking=True,
+    )
+    assert cloud.puts[-1][2] == {
+        "setpointMode": "PermanentOverride",
+        "heatSetpointValue": 5.0,
+    }
+    await hass.async_block_till_done()
+    assert hass.states.get("climate.huis_slaapkamer").state == "off"
+
+    await hass.services.async_call(
+        CLIMATE_DOMAIN,
+        SERVICE_SET_HVAC_MODE,
+        {ATTR_ENTITY_ID: "climate.huis_slaapkamer", ATTR_HVAC_MODE: "heat"},
+        blocking=True,
+    )
+    assert cloud.puts[-1][2]["setpointMode"] == "FollowSchedule"
+    # A second refresh within 10 seconds waits for the debouncer.
+    freezer.tick(timedelta(seconds=11))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get("climate.huis_slaapkamer").state == "heat"
+
+
+async def test_controller_modes(hass: HomeAssistant, cloud: FakeCloud) -> None:
+    """The controller switches the whole system; other locations are untouched."""
+    await _setup_all(hass)
+    await hass.services.async_call(
+        CLIMATE_DOMAIN,
+        SERVICE_SET_HVAC_MODE,
+        {ATTR_ENTITY_ID: "climate.vakantiehuis", ATTR_HVAC_MODE: "off"},
+        blocking=True,
+    )
+    assert cloud.puts[-1][1] == "temperatureControlSystem/5000001/mode"
+    assert cloud.puts[-1][2]["systemMode"] == "HeatingOff"
+    await hass.async_block_till_done()
+    assert hass.states.get("climate.vakantiehuis").state == "off"
+    assert hass.states.get("climate.huis").state == "heat"
+
+    await hass.services.async_call(
+        CLIMATE_DOMAIN,
+        SERVICE_SET_PRESET_MODE,
+        {ATTR_ENTITY_ID: "climate.huis", ATTR_PRESET_MODE: "eco"},
+        blocking=True,
+    )
+    assert cloud.puts[-1][2]["systemMode"] == "AutoWithEco"
+    await hass.async_block_till_done()
+    assert hass.states.get("climate.huis").attributes["preset_mode"] == "eco"
+
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            CLIMATE_DOMAIN,
+            SERVICE_SET_TEMPERATURE,
+            {ATTR_ENTITY_ID: "climate.huis", ATTR_TEMPERATURE: 20},
+            blocking=True,
+        )
+
+
+async def test_services(hass: HomeAssistant, cloud: FakeCloud) -> None:
+    """The evohome services, aimed at chosen entities."""
+    await _setup_all(hass)
+
+    await hass.services.async_call(
+        DOMAIN,
+        "set_system_mode",
+        {ATTR_ENTITY_ID: "climate.ouders", "mode": "Away", "period": {"days": 3}},
+        blocking=True,
+    )
+    _, url, body = cloud.puts[-1]
+    assert url == "temperatureControlSystem/6000001/mode"
+    assert body["systemMode"] == "Away"
+    assert body["permanent"] is False
+    start = dt_util.start_of_local_day() + timedelta(days=3)
+    assert body["timeUntil"].startswith(
+        dt_util.as_utc(start).strftime("%Y-%m-%dT%H:%M:%S")
+    )
+
+    with pytest.raises(ServiceValidationError):  # a duration is for AutoWithEco
+        await hass.services.async_call(
+            DOMAIN,
+            "set_system_mode",
+            {ATTR_ENTITY_ID: "climate.ouders", "mode": "Away", "duration": "02:00:00"},
+            blocking=True,
+        )
+    with pytest.raises(ServiceValidationError):  # not a controller
+        await hass.services.async_call(
+            DOMAIN,
+            "set_system_mode",
+            {ATTR_ENTITY_ID: "climate.ouders_kamer", "mode": "Auto"},
+            blocking=True,
+        )
+
+    await hass.services.async_call(
+        DOMAIN, "reset_system", {ATTR_ENTITY_ID: "climate.ouders"}, blocking=True
+    )
+    assert cloud.puts[-1][2]["systemMode"] == "AutoWithReset"
+
+    await hass.services.async_call(
+        DOMAIN,
+        "set_zone_override",
+        {ATTR_ENTITY_ID: "climate.huis_woonkamer", "setpoint": 22, "duration": "01:30:00"},
+        blocking=True,
+    )
+    _, url, body = cloud.puts[-1]
+    assert url == "temperatureZone/1000002/heatSetpoint"
+    assert body["setpointMode"] == "TemporaryOverride"
+    assert body["timeUntil"].startswith("2026-12-12T15:30:00")
+
+    await hass.services.async_call(
+        DOMAIN,
+        "set_zone_override",
+        {ATTR_ENTITY_ID: "climate.huis_woonkamer", "setpoint": 18},
+        blocking=True,
+    )
+    assert cloud.puts[-1][2]["setpointMode"] == "PermanentOverride"
+
+    await hass.services.async_call(
+        DOMAIN,
+        "clear_zone_override",
+        {ATTR_ENTITY_ID: "climate.huis_woonkamer"},
+        blocking=True,
+    )
+    assert cloud.puts[-1][2]["setpointMode"] == "FollowSchedule"
+
+    gets = len(cloud.gets)
+    await hass.services.async_call(
+        DOMAIN, "refresh_system", {ATTR_ENTITY_ID: "climate.huis"}, blocking=True
+    )
+    assert len(cloud.gets) > gets
+
+
+# --- taking over the evohome integration ---
+
+
+def _legacy_entities(hass: HomeAssistant) -> er.EntityRegistry:
+    registry = er.async_get(hass)
+    registry.async_get_or_create(
+        CLIMATE_DOMAIN, "evohome", "1000001", suggested_object_id="mijn_cv"
+    )
+    registry.async_get_or_create(
+        CLIMATE_DOMAIN, "evohome", "1000002", suggested_object_id="cv_woonkamer"
+    )
+    registry.async_update_entity("climate.cv_woonkamer", name="CV Woonkamer", area_id="woonkamer")
+    return registry
+
+
+async def test_adopt_legacy_entities_at_startup(
+    hass: HomeAssistant, cloud: FakeCloud
+) -> None:
+    """Entities of the evohome integration keep their id, name and area."""
+    registry = _legacy_entities(hass)
+    await _setup_all(hass)
+
+    entry = registry.async_get("climate.cv_woonkamer")
+    assert entry.platform == DOMAIN
+    assert entry.name == "CV Woonkamer"
+    assert entry.area_id == "woonkamer"
+    assert hass.states.get("climate.cv_woonkamer").attributes[ATTR_TEMPERATURE] == 21.0
+    assert hass.states.get("climate.mijn_cv").state == "heat"
+    assert hass.states.get("climate.huis") is None
+    assert hass.states.get("climate.huis_woonkamer") is None
+    # The other zone was not known before: it gets a new id.
+    assert hass.states.get("climate.huis_slaapkamer") is not None
+
+
+async def test_adopt_legacy_entities_after_startup(
+    hass: HomeAssistant, cloud: FakeCloud
+) -> None:
+    """Added later, the placeholder states of the old integration are replaced."""
+    registry = _legacy_entities(hass)
+    hass.states.async_set(
+        "climate.cv_woonkamer", STATE_UNAVAILABLE, {ATTR_RESTORED: True}
+    )
+    await _setup_all(hass)
+    assert registry.async_get("climate.cv_woonkamer").platform == DOMAIN
+    assert hass.states.get("climate.cv_woonkamer").state == "heat"
+
+
+async def test_legacy_still_active(hass: HomeAssistant, cloud: FakeCloud) -> None:
+    """While the old integration runs, nothing is taken over."""
+    registry = _legacy_entities(hass)
+    hass.states.async_set("climate.cv_woonkamer", "heat", {})
+    entry = await _add(hass, ACCOUNT_1, LOC_HOME)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is config_entries.ConfigEntryState.SETUP_ERROR
+    assert registry.async_get("climate.cv_woonkamer").platform == "evohome"
+
+
+# --- authentication ---
+
+
+async def test_reauth_updates_all_locations(
+    hass: HomeAssistant, cloud: FakeCloud, freezer: FrozenDateTimeFactory
+) -> None:
+    """A changed password asks once and is applied to every location of the account."""
+    entries = await _setup_all(hass)
+    cloud.accounts[ACCOUNT_1].password = "nieuw"
+    original_post = cloud.post_token
+
+    async def refuse_refresh(manager, url, /, **kwargs):
+        if "Username" not in kwargs["data"]:
+            from evohomeasync2 import exceptions as exc  # noqa: PLC0415
+
+            raise exc.AuthenticationFailedError("invalid_grant", status=400)
+        return await original_post(manager, url, **kwargs)
+
+    # After a password change Honeywell refuses the stored login as well.
+    cloud.post_token = refuse_refresh
+    for entry in entries[:2]:
+        entry.runtime_data.account.token_manager.clear_access_token()
+        entry.runtime_data.account.token_manager._refresh_token = ""  # noqa: SLF001
+    freezer.tick(timedelta(minutes=5, seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+    flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert flows
+    flow = flows[0]
+    assert flow["context"]["source"] == config_entries.SOURCE_REAUTH
+    result = await hass.config_entries.flow.async_configure(
+        flow["flow_id"], {CONF_PASSWORD: "nieuw"}
+    )
+    assert result["type"] == "abort"
+    assert result["reason"] == "reauth_successful"
+    await hass.async_block_till_done()
+    assert entries[0].data[CONF_PASSWORD] == "nieuw"
+    assert entries[1].data[CONF_PASSWORD] == "nieuw"
+    assert entries[2].data[CONF_PASSWORD] == "wachtwoord"
+    assert all(e.state is config_entries.ConfigEntryState.LOADED for e in entries)
+    # The question for the other location of the account is gone as well.
+    assert not hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+
+
+async def test_unload_and_remove(hass: HomeAssistant, cloud: FakeCloud) -> None:
+    """Removing locations works; the shared login stays while one is left."""
+    entries = await _setup_all(hass)
+    assert await hass.config_entries.async_remove(entries[1].entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("climate.vakantiehuis") is None
+    assert hass.states.get("climate.huis").state == "heat"
+    assert entries[0].state is config_entries.ConfigEntryState.LOADED
+
+    assert await hass.config_entries.async_unload(entries[0].entry_id)
+    assert await hass.config_entries.async_unload(entries[2].entry_id)

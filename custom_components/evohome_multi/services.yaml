@@ -1,0 +1,65 @@
+refresh_system:
+  target:
+    entity:
+      integration: evohome_multi
+      domain: climate
+
+set_system_mode:
+  target:
+    entity:
+      integration: evohome_multi
+      domain: climate
+  fields:
+    mode:
+      required: true
+      example: AutoWithEco
+      selector:
+        select:
+          options:
+            - Auto
+            - AutoWithEco
+            - Away
+            - DayOff
+            - Custom
+            - HeatingOff
+    duration:
+      example: "02:00:00"
+      selector:
+        duration:
+    period:
+      example: '{"days": 3}'
+      selector:
+        duration:
+          enable_day: true
+
+reset_system:
+  target:
+    entity:
+      integration: evohome_multi
+      domain: climate
+
+set_zone_override:
+  target:
+    entity:
+      integration: evohome_multi
+      domain: climate
+  fields:
+    setpoint:
+      required: true
+      example: 19.5
+      selector:
+        number:
+          min: 4
+          max: 35
+          step: 0.5
+          unit_of_measurement: "°C"
+    duration:
+      example: "01:30:00"
+      selector:
+        duration:
+
+clear_zone_override:
+  target:
+    entity:
+      integration: evohome_multi
+      domain: climate

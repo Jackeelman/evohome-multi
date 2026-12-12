@@ -1,0 +1,117 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Evohome account",
+        "description": "Log in with your Honeywell Total Connect Comfort (Europe) account. Each location (house) of the account is added separately; several accounts can be used side by side.",
+        "data": {
+          "username": "E-mail address",
+          "password": "Password"
+        }
+      },
+      "location": {
+        "title": "Choose a location",
+        "description": "The account {username} has several locations. Choose one; add the others the same way afterwards.",
+        "data": {
+          "location_id": "Location"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Log in again",
+        "description": "Honeywell no longer accepts the password of {username}. Enter the current password; it applies to every location of this account.",
+        "data": {
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Wrong e-mail address or password.",
+      "cannot_connect": "Cannot reach Honeywell. Try again later.",
+      "rate_limit": "Honeywell is refusing logins for now (too many attempts). Wait 15 minutes and try again.",
+      "unknown": "Unexpected error, see the log."
+    },
+    "abort": {
+      "already_configured": "Every location of this account has been added already.",
+      "no_locations": "This account has no locations.",
+      "reauth_successful": "Logged in again."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options",
+        "description": "A shorter interval gives fresher values, but Honeywell blocks too many requests. All locations of one account count together.",
+        "data": {
+          "scan_interval": "Polling interval (seconds)",
+          "high_precision": "Temperatures in tenths of a degree (an extra request to Honeywell)"
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_a_controller": {
+      "message": "This action only works on the controller (system mode) of a location."
+    },
+    "not_a_zone": {
+      "message": "This action only works on a zone."
+    },
+    "controller_no_setpoint": {
+      "message": "The controller has no target temperature of its own; set it per zone."
+    },
+    "mode_not_supported": {
+      "message": "Mode {mode} is not supported by this system. Possible: {modes}."
+    },
+    "mode_timing": {
+      "message": "Mode {mode} cannot take this duration or period: AutoWithEco takes a duration (hours), Away, DayOff and Custom a period (days), the other modes are permanent."
+    },
+    "legacy_active": {
+      "message": "Home Assistant's evohome integration still manages these entities ({entities}). Remove the evohome: block from configuration.yaml, restart Home Assistant and then reload this integration; the entities will be taken over."
+    }
+  },
+  "services": {
+    "refresh_system": {
+      "name": "Refresh system",
+      "description": "Fetches the latest state and the schedules now."
+    },
+    "set_system_mode": {
+      "name": "Set system mode",
+      "description": "Sets the system mode of a location, permanently or for a while.",
+      "fields": {
+        "mode": {
+          "name": "Mode",
+          "description": "The new system mode."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "AutoWithEco only: how long (at most 24 hours). Empty = permanent."
+        },
+        "period": {
+          "name": "Period",
+          "description": "Away, DayOff and Custom: until the start of the day this many days ahead (1-99). Empty = permanent."
+        }
+      }
+    },
+    "reset_system": {
+      "name": "Reset system",
+      "description": "Sets the system mode to Auto and returns every zone to its schedule."
+    },
+    "set_zone_override": {
+      "name": "Override zone setpoint",
+      "description": "Sets the setpoint of a zone, permanently or for a while.",
+      "fields": {
+        "setpoint": {
+          "name": "Setpoint",
+          "description": "The new target temperature."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "How long (at most 24 hours). 0 = until the next switchpoint, empty = permanent."
+        }
+      }
+    },
+    "clear_zone_override": {
+      "name": "Clear zone override",
+      "description": "Returns a zone to its schedule."
+    }
+  }
+}

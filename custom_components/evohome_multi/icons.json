@@ -1,0 +1,9 @@
+{
+  "services": {
+    "refresh_system": {"service": "mdi:refresh"},
+    "set_system_mode": {"service": "mdi:thermostat"},
+    "reset_system": {"service": "mdi:restore"},
+    "set_zone_override": {"service": "mdi:thermometer-chevron-up"},
+    "clear_zone_override": {"service": "mdi:calendar-clock"}
+  }
+}

@@ -1,0 +1,117 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Evohome-account",
+        "description": "Log in met je Honeywell Total Connect Comfort-account (Europa). Elke locatie (huis) van het account voeg je apart toe; meerdere accounts kunnen naast elkaar.",
+        "data": {
+          "username": "E-mailadres",
+          "password": "Wachtwoord"
+        }
+      },
+      "location": {
+        "title": "Locatie kiezen",
+        "description": "Het account {username} heeft meerdere locaties. Kies er één; de andere kun je daarna op dezelfde manier toevoegen.",
+        "data": {
+          "location_id": "Locatie"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Opnieuw inloggen",
+        "description": "Honeywell accepteert het wachtwoord van {username} niet meer. Geef het huidige wachtwoord op; het geldt voor alle locaties van dit account.",
+        "data": {
+          "password": "Wachtwoord"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "E-mailadres of wachtwoord klopt niet.",
+      "cannot_connect": "Kan Honeywell niet bereiken. Probeer het later opnieuw.",
+      "rate_limit": "Honeywell weigert tijdelijk aanmeldingen (te vaak geprobeerd). Wacht een kwartier en probeer het opnieuw.",
+      "unknown": "Onverwachte fout, zie het logboek."
+    },
+    "abort": {
+      "already_configured": "Alle locaties van dit account zijn al toegevoegd.",
+      "no_locations": "Dit account heeft geen locaties.",
+      "reauth_successful": "Opnieuw ingelogd."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opties",
+        "description": "Een korter interval geeft sneller nieuwe waarden, maar Honeywell blokkeert te veel verzoeken. Alle locaties van één account tellen samen.",
+        "data": {
+          "scan_interval": "Pollinterval (seconden)",
+          "high_precision": "Temperaturen in tienden van een graad (extra verzoek bij Honeywell)"
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_a_controller": {
+      "message": "Deze actie werkt alleen op de controller (systeemmodus) van een locatie."
+    },
+    "not_a_zone": {
+      "message": "Deze actie werkt alleen op een zone."
+    },
+    "controller_no_setpoint": {
+      "message": "De controller heeft zelf geen doeltemperatuur; stel die per zone in."
+    },
+    "mode_not_supported": {
+      "message": "Modus {mode} wordt door dit systeem niet ondersteund. Mogelijk: {modes}."
+    },
+    "mode_timing": {
+      "message": "Modus {mode} kan niet met deze duur of periode: AutoWithEco gebruikt een duur (uren), Away, DayOff en Custom een periode (dagen), de andere modi gelden permanent."
+    },
+    "legacy_active": {
+      "message": "De evohome-integratie van Home Assistant beheert deze entiteiten nog ({entities}). Haal het blok evohome: uit configuration.yaml, herstart Home Assistant en laad deze integratie daarna opnieuw; de entiteiten worden dan overgenomen."
+    }
+  },
+  "services": {
+    "refresh_system": {
+      "name": "Systeem verversen",
+      "description": "Haalt direct de laatste toestand en de schema's op."
+    },
+    "set_system_mode": {
+      "name": "Systeemmodus instellen",
+      "description": "Zet de systeemmodus van een locatie, permanent of tijdelijk.",
+      "fields": {
+        "mode": {
+          "name": "Modus",
+          "description": "De nieuwe systeemmodus."
+        },
+        "duration": {
+          "name": "Duur",
+          "description": "Alleen bij AutoWithEco: hoe lang (maximaal 24 uur). Leeg = permanent."
+        },
+        "period": {
+          "name": "Periode",
+          "description": "Bij Away, DayOff en Custom: tot het begin van de dag over zoveel dagen (1-99). Leeg = permanent."
+        }
+      }
+    },
+    "reset_system": {
+      "name": "Systeem resetten",
+      "description": "Zet de systeemmodus op Auto en alle zones terug op hun schema."
+    },
+    "set_zone_override": {
+      "name": "Zone-setpoint overschrijven",
+      "description": "Zet het setpoint van een zone, permanent of voor een tijd.",
+      "fields": {
+        "setpoint": {
+          "name": "Setpoint",
+          "description": "De nieuwe doeltemperatuur."
+        },
+        "duration": {
+          "name": "Duur",
+          "description": "Hoe lang (maximaal 24 uur). 0 = tot het volgende schakelpunt, leeg = permanent."
+        }
+      }
+    },
+    "clear_zone_override": {
+      "name": "Zone-override wissen",
+      "description": "Zet een zone terug op haar schema."
+    }
+  }
+}
