@@ -1,5 +1,7 @@
 # Evohome Multi
 
+*English:* a Home Assistant integration for **several Honeywell evohome systems** at once: any number of Total Connect Comfort accounts, each with one or more locations. Every location gets a controller entity and every zone its own device. It replaces the built-in `evohome` integration, which handles one location of one account and is set up in YAML. Hot water (DHW) is not supported. Requires Home Assistant 2026.12 or newer. Set up from **Settings → Devices & services**; the user interface is available in English and Dutch.
+
 Home Assistant-integratie voor **meerdere Honeywell evohome-systemen**: meerdere accounts naast elkaar, en per account een of meer locaties (huizen). De integratie vervangt de ingebouwde `evohome`-integratie. Die kan maar één locatie van één account aan en werkt alleen via YAML.
 
 ## Wat hij doet
@@ -47,7 +49,7 @@ Vereist Home Assistant 2026.12 of nieuwer (die gebruikt evohome-async 3.4).
 
 **Handmatig:** kopieer `custom_components/evohome_multi` naar `/config/custom_components/evohome_multi` en herstart Home Assistant.
 
-**Via HACS:** voeg deze repository in HACS toe als *Custom repository* (type Integratie) en installeer *Evohome Multi*. HACS kan alleen bij openbare repositories. Staat deze repository op privé, installeer dan handmatig.
+**Via de Marketplace (HACS):** zoek *Evohome Multi* en installeer hem. Staat hij er (nog) niet tussen, voeg deze repository dan toe als *Custom repository* (type Integratie). Herstart daarna Home Assistant en voeg de integratie toe via **Instellingen → Apparaten & diensten**.
 
 ## Overstappen van de ingebouwde evohome-integratie
 
@@ -83,4 +85,6 @@ pytest
 
 De tests draaien in een echte HA-core tegen een nagebootste Honeywell-cloud met twee accounts en drie locaties (`tests/conftest.py`).
 
-Het gedrag van de controller en de zones volgt de evohome-integratie van Home Assistant (Apache-2.0).
+Het gedrag van de controller en de zones volgt de evohome-integratie van Home Assistant. Net als Home Assistant valt deze integratie onder de Apache-2.0-licentie (zie `LICENSE`).
+
+Dit is een onofficiële integratie. Honeywell en Resideo zijn niet betrokken bij dit project.
