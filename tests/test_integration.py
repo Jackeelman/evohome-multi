@@ -453,47 +453,122 @@ def _legacy_entities(hass: HomeAssistant) -> er.EntityRegistry:
     return registry
 
 
-async def test_adopt_legacy_entities_at_startup(
-    hass: HomeAssistant, cloud: FakeCloud
-) -> None:
-    """Entities of the evohome integration keep their id, name and area."""
-    registry = _legacy_entities(hass)
-    await _setup_all(hass)
+async def _adopt(hass: HomeAssistant, entry: MockConfigEntry, confirm: bool = True):
+    """Run the takeover from the options: menu, then the confirmation form."""
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] == "menu"
+    assert result["menu_options"] == ["settings", "adopt_legacy"]
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "adopt_legacy"}
+    )
+    if result["type"] != "form":
+        return result
+    assert result["step_id"] == "adopt_legacy"
+    assert "climate.cv_woonkamer" in result["description_placeholders"]["entities"]
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"confirm": confirm}
+    )
+    await hass.async_block_till_done()
+    return result
 
-    entry = registry.async_get("climate.cv_woonkamer")
-    assert entry.platform == DOMAIN
-    assert entry.name == "CV Woonkamer"
-    assert entry.area_id == "woonkamer"
-    assert hass.states.get("climate.cv_woonkamer").attributes[ATTR_TEMPERATURE] == 21.0
-    assert hass.states.get("climate.mijn_cv").state == "heat"
-    assert hass.states.get("climate.huis") is None
-    assert zid(hass, "1000002") == "climate.cv_woonkamer"  # no second entity
-    # The other zone was not known before: it gets a new id.
-    assert hass.states.get(zid(hass, "1000003")) is not None
 
-
-async def test_adopt_legacy_entities_after_startup(
-    hass: HomeAssistant, cloud: FakeCloud
-) -> None:
-    """Added later, the placeholder states of the old integration are replaced."""
+async def test_legacy_untouched_at_setup(hass: HomeAssistant, cloud: FakeCloud) -> None:
+    """Setting up never touches the entities of the evohome integration."""
     registry = _legacy_entities(hass)
     hass.states.async_set(
         "climate.cv_woonkamer", STATE_UNAVAILABLE, {ATTR_RESTORED: True}
     )
     await _setup_all(hass)
-    assert registry.async_get("climate.cv_woonkamer").platform == DOMAIN
-    assert hass.states.get("climate.cv_woonkamer").state == "heat"
+
+    assert registry.async_get("climate.cv_woonkamer").platform == "evohome"
+    assert registry.async_get("climate.mijn_cv").platform == "evohome"
+    assert hass.states.get("climate.cv_woonkamer").state == STATE_UNAVAILABLE
+    # Evohome Multi has entities of its own for the same zones.
+    assert zid(hass, "1000002") != "climate.cv_woonkamer"
+
+
+async def test_adopt_legacy_entities(hass: HomeAssistant, cloud: FakeCloud) -> None:
+    """Confirmed in the options, the entities keep their id, name and area."""
+    registry = _legacy_entities(hass)
+    hass.states.async_set(
+        "climate.cv_woonkamer", STATE_UNAVAILABLE, {ATTR_RESTORED: True}
+    )
+    entries = await _setup_all(hass)
+    own_zone = zid(hass, "1000002")
+
+    result = await _adopt(hass, entries[0])
+    assert result["type"] == "abort"
+    assert result["reason"] == "adopt_done"
+    assert entries[0].state is config_entries.ConfigEntryState.LOADED
+
+    entry = registry.async_get("climate.cv_woonkamer")
+    assert entry.platform == DOMAIN
+    assert entry.config_entry_id == entries[0].entry_id
+    assert entry.name == "CV Woonkamer"
+    assert entry.area_id == "woonkamer"
+    assert hass.states.get("climate.cv_woonkamer").attributes[ATTR_TEMPERATURE] == 21.0
+    assert hass.states.get("climate.mijn_cv").state == "heat"
+    assert zid(hass, "1000002") == "climate.cv_woonkamer"  # no second entity
+    assert registry.async_get(own_zone) is None
+    # The other zone was not known before: it keeps its own entity.
+    assert hass.states.get(zid(hass, "1000003")) is not None
+
+    # Afterwards the options go straight to the settings again.
+    result = await hass.config_entries.options.async_init(entries[0].entry_id)
+    assert result["type"] == "form"
+    assert result["step_id"] == "settings"
+
+
+async def test_adopt_legacy_cancelled(hass: HomeAssistant, cloud: FakeCloud) -> None:
+    """Without the confirmation nothing changes."""
+    registry = _legacy_entities(hass)
+    entries = await _setup_all(hass)
+    result = await _adopt(hass, entries[0], confirm=False)
+    assert result["reason"] == "adopt_cancelled"
+    assert registry.async_get("climate.cv_woonkamer").platform == "evohome"
 
 
 async def test_legacy_still_active(hass: HomeAssistant, cloud: FakeCloud) -> None:
     """While the old integration runs, nothing is taken over."""
     registry = _legacy_entities(hass)
     hass.states.async_set("climate.cv_woonkamer", "heat", {})
-    entry = await _add(hass, ACCOUNT_1, LOC_HOME)
-    await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    assert entry.state is config_entries.ConfigEntryState.SETUP_ERROR
+    entries = await _setup_all(hass)
+    result = await _adopt(hass, entries[0])
+    assert result["type"] == "abort"
+    assert result["reason"] == "legacy_active"
     assert registry.async_get("climate.cv_woonkamer").platform == "evohome"
+
+
+async def test_diagnostics_redacted(hass: HomeAssistant, cloud: FakeCloud) -> None:
+    """Diagnostics carry no account, address or gateway identifiers."""
+    from homeassistant.components.diagnostics import (  # noqa: PLC0415
+        async_redact_data,
+    )
+
+    from custom_components.evohome_multi.diagnostics import (  # noqa: PLC0415
+        TO_REDACT,
+        async_get_config_entry_diagnostics,
+    )
+
+    entries = await _setup_all(hass)
+    diag = await async_get_config_entry_diagnostics(hass, entries[0])
+    text = repr(diag)
+    text += repr(
+        async_redact_data(cloud.configs[LOC_HOME], TO_REDACT)  # the raw camelCase
+    )
+    for secret in (
+        PASSWORDS[ACCOUNT_1],
+        ACCOUNT_1,
+        f"'{cloud.accounts[ACCOUNT_1].user_id}'",  # user id
+        f"'{LOC_HOME}'",  # location id
+        "'1000009'",  # gateway id
+        "owner@example.com",
+        "00D02DEE0000",
+        "Straat 1",
+        "1234 AB",
+    ):
+        assert secret not in text, secret
+    assert diag["location_config"]["location_owner"]["user_id"] == "**REDACTED**"
 
 
 # --- authentication ---

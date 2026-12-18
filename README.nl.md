@@ -90,16 +90,17 @@ Schema's worden hooguit eens per 6 uur opgehaald; het huidige en volgende schake
 
 ## Overstappen van de ingebouwde evohome-integratie
 
-Gebruik je nu de ingebouwde `evohome`-integratie (via YAML)? Evohome Multi kan de bestaande entiteiten overnemen: dezelfde entity_id, naam, ruimte en geschiedenis, zodat automatiseringen blijven werken.
+Gebruik je nu de ingebouwde `evohome`-integratie (via YAML)? Evohome Multi kan de bestaande entiteiten overnemen: dezelfde entity_id, naam, ruimte en geschiedenis, zodat automatiseringen blijven werken. Dat gebeurt alleen als jij erom vraagt en het bevestigt; bij het instellen blijft Evohome Multi van de entiteiten van een andere integratie af.
 
 1. Maak een back-up van Home Assistant.
 2. Installeer Evohome Multi (zie boven).
 3. Haal het blok `evohome:` uit `configuration.yaml` en herstart Home Assistant. De evohome-entiteiten staan nu op *niet beschikbaar*. **Verwijder ze niet**, anders valt er niets meer over te nemen.
-4. Voeg Evohome Multi toe met hetzelfde account en dezelfde locatie.
-5. De controller en zones worden overgenomen en werken direct weer.
-6. Voeg daarna eventueel andere locaties en accounts toe.
+4. Voeg Evohome Multi toe met hetzelfde account en dezelfde locatie. Die begint met eigen entiteiten voor de controller en de zones.
+5. Ga naar **Instellingen → Apparaten en diensten → Evohome Multi**, kies de locatie en **Configureren → Evohome-entiteiten overnemen**. Je ziet de lijst met evohome-entiteiten van deze locatie; vink de bevestiging aan en verstuur (daarvoor moet je beheerder zijn).
+6. De controller en zones gebruiken nu de oude entiteiten en werken direct weer. De entiteiten die Evohome Multi daarvoor had gemaakt, worden verwijderd.
+7. Voeg daarna eventueel andere locaties en accounts toe.
 
-Draait de oude integratie nog, dan neemt Evohome Multi niets over en meldt hij welke entiteiten nog bij `evohome` horen.
+Draait de oude integratie nog, dan neemt Evohome Multi niets over en meldt hij welke entiteiten nog bij `evohome` horen. Zijn er geen evohome-entiteiten om over te nemen, dan gaat **Configureren** direct naar de opties.
 
 Let op:
 
@@ -112,7 +113,7 @@ Let op:
 - **"Te veel verzoeken"**: Honeywell heeft het account tijdelijk afgeremd. De integratie wacht vanzelf; zet het pollinterval hoger als het vaak gebeurt.
 - **Inloggen mislukt**: controleer of je met dezelfde gegevens in de Total Connect Comfort-app kunt inloggen.
 - **Een zone toont geen temperatuur**: de sensor van die zone geeft niets door (lege batterij of geen verbinding). Kijk naar de batterij- en verbindingssensor van de zone en controleer de zone in de app.
-- Meld fouten via [Issues](https://github.com/Jackeelman/evohome-multi/issues) en voeg de diagnostiek toe (**Instellingen → Apparaten en diensten → Evohome Multi → ⋮ → Diagnostiek downloaden**). Wachtwoord, e-mailadres en adres worden daaruit weggelaten.
+- Meld fouten via [Issues](https://github.com/Jackeelman/evohome-multi/issues) en voeg de diagnostiek toe (**Instellingen → Apparaten en diensten → Evohome Multi → ⋮ → Diagnostiek downloaden**). Wachtwoord, e-mailadres, de accounthouder, het adres en de id's van locatie en gateway (gebruikers-id, locatie-id, gateway-id, MAC-adres) worden daaruit weggelaten.
 
 ## Ontwikkelen
 

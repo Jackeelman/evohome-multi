@@ -40,12 +40,32 @@
     "step": {
       "init": {
         "title": "Options",
+        "menu_options": {
+          "settings": "Settings",
+          "adopt_legacy": "Take over evohome entities"
+        }
+      },
+      "settings": {
+        "title": "Options",
         "description": "A shorter interval gives fresher values, but Honeywell blocks too many requests. All locations of one account count together.",
         "data": {
           "scan_interval": "Polling interval (seconds)",
           "high_precision": "Temperatures in tenths of a degree (an extra request to Honeywell)"
         }
+      },
+      "adopt_legacy": {
+        "title": "Take over evohome entities",
+        "description": "These entities belong to Home Assistant's built-in evohome integration and are the same systems and zones as this location:\n\n{entities}\n\nTaking them over moves them to Evohome Multi: they keep their entity id, name, area and history, so automations keep working. The entities Evohome Multi made for these zones are removed. Make a backup first; this cannot be undone from here.",
+        "data": {
+          "confirm": "Yes, take these entities over"
+        }
       }
+    },
+    "abort": {
+      "no_legacy": "There are no evohome entities to take over for this location.",
+      "legacy_active": "Home Assistant's evohome integration still runs these entities ({entities}). Remove the evohome: block from configuration.yaml, restart Home Assistant and try again.",
+      "adopt_cancelled": "Nothing was changed.",
+      "adopt_done": "{count} entities taken over."
     }
   },
   "exceptions": {
@@ -63,9 +83,6 @@
     },
     "mode_timing": {
       "message": "Mode {mode} cannot take this duration or period: AutoWithEco takes a duration (hours), Away, DayOff and Custom a period (days), the other modes are permanent."
-    },
-    "legacy_active": {
-      "message": "Home Assistant's evohome integration still manages these entities ({entities}). Remove the evohome: block from configuration.yaml, restart Home Assistant and then reload this integration; the entities will be taken over."
     }
   },
   "services": {

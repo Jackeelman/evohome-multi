@@ -40,12 +40,32 @@
     "step": {
       "init": {
         "title": "Opties",
+        "menu_options": {
+          "settings": "Instellingen",
+          "adopt_legacy": "Evohome-entiteiten overnemen"
+        }
+      },
+      "settings": {
+        "title": "Opties",
         "description": "Een korter interval geeft sneller nieuwe waarden, maar Honeywell blokkeert te veel verzoeken. Alle locaties van één account tellen samen.",
         "data": {
           "scan_interval": "Pollinterval (seconden)",
           "high_precision": "Temperaturen in tienden van een graad (extra verzoek bij Honeywell)"
         }
+      },
+      "adopt_legacy": {
+        "title": "Evohome-entiteiten overnemen",
+        "description": "Deze entiteiten horen bij de ingebouwde evohome-integratie van Home Assistant en zijn dezelfde systemen en zones als deze locatie:\n\n{entities}\n\nBij overnemen gaan ze naar Evohome Multi: ze houden hun entity_id, naam, ruimte en geschiedenis, dus automatiseringen blijven werken. De entiteiten die Evohome Multi voor deze zones had gemaakt, worden verwijderd. Maak eerst een back-up; dit is hier niet terug te draaien.",
+        "data": {
+          "confirm": "Ja, neem deze entiteiten over"
+        }
       }
+    },
+    "abort": {
+      "no_legacy": "Er zijn geen evohome-entiteiten om over te nemen voor deze locatie.",
+      "legacy_active": "De evohome-integratie van Home Assistant beheert deze entiteiten nog ({entities}). Haal het blok evohome: uit configuration.yaml, herstart Home Assistant en probeer het opnieuw.",
+      "adopt_cancelled": "Er is niets veranderd.",
+      "adopt_done": "{count} entiteiten overgenomen."
     }
   },
   "exceptions": {
@@ -63,9 +83,6 @@
     },
     "mode_timing": {
       "message": "Modus {mode} kan niet met deze duur of periode: AutoWithEco gebruikt een duur (uren), Away, DayOff en Custom een periode (dagen), de andere modi gelden permanent."
-    },
-    "legacy_active": {
-      "message": "De evohome-integratie van Home Assistant beheert deze entiteiten nog ({entities}). Haal het blok evohome: uit configuration.yaml, herstart Home Assistant en laad deze integratie daarna opnieuw; de entiteiten worden dan overgenomen."
     }
   },
   "services": {

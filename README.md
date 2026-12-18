@@ -92,16 +92,17 @@ Schedules are fetched at most once every 6 hours; the integration works out the 
 
 ## Switching from the built-in evohome integration
 
-Are you using the built-in `evohome` integration (via YAML)? Evohome Multi can take over the existing entities: the same entity_id, name, area and history, so your automations keep working.
+Are you using the built-in `evohome` integration (via YAML)? Evohome Multi can take over the existing entities: the same entity_id, name, area and history, so your automations keep working. It only does so when you ask for it and confirm it; setting up Evohome Multi never touches the entities of another integration.
 
 1. Make a backup of Home Assistant.
 2. Install Evohome Multi (see above).
 3. Remove the `evohome:` block from `configuration.yaml` and restart Home Assistant. The evohome entities are now *unavailable*. **Do not delete them**, or there is nothing left to take over.
-4. Add Evohome Multi with the same account and the same location.
-5. The controller and zones are taken over and work again straight away.
-6. Then add any other locations and accounts.
+4. Add Evohome Multi with the same account and the same location. It starts with entities of its own for the controller and the zones.
+5. Go to **Settings → Devices & services → Evohome Multi**, choose the location and **Configure → Take over evohome entities**. You see the list of evohome entities of this location; tick the confirmation and submit (this needs an administrator).
+6. The controller and zones now use the old entities and work again straight away. The entities Evohome Multi had made for them are removed.
+7. Then add any other locations and accounts.
 
-If the old integration is still running, Evohome Multi takes nothing over and tells you which entities still belong to `evohome`.
+If the old integration is still running, Evohome Multi takes nothing over and tells you which entities still belong to `evohome`. Without evohome entities to take over, **Configure** goes straight to the options.
 
 Note:
 
@@ -114,7 +115,7 @@ Note:
 - **"Too many requests"**: Honeywell has temporarily throttled the account. The integration waits by itself; raise the polling interval if it happens often.
 - **Sign-in fails**: check that you can sign in to the Total Connect Comfort app with the same details.
 - **A zone shows no temperature**: the zone's sensor is not reporting (flat battery or no connection). Check the zone's battery and connectivity sensors, and the zone in the app.
-- Report bugs via [Issues](https://github.com/Jackeelman/evohome-multi/issues) and attach the diagnostics (**Settings → Devices & services → Evohome Multi → ⋮ → Download diagnostics**). Password, e-mail address and street address are left out of it.
+- Report bugs via [Issues](https://github.com/Jackeelman/evohome-multi/issues) and attach the diagnostics (**Settings → Devices & services → Evohome Multi → ⋮ → Download diagnostics**). Password, e-mail address, the account holder, the address and the location and gateway identifiers (user id, location id, gateway id, MAC address) are left out of it.
 
 ## Development
 
