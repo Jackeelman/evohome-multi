@@ -8,7 +8,8 @@ from typing import Final
 DOMAIN: Final = "evohome_multi"
 
 # The platform name of Home Assistant's own (YAML) evohome integration. Its
-# entities are taken over, so entity ids, names and areas stay the same.
+# entities can be taken over (an admin step in the options), so entity ids,
+# names and areas stay the same.
 LEGACY_DOMAIN: Final = "evohome"
 
 CONF_LOCATION_ID: Final = "location_id"

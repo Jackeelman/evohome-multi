@@ -12,13 +12,14 @@ import probatio as vol
 
 from homeassistant.config_entries import (
     ConfigEntry,
+    ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlowWithReload,
 )
 from homeassistant.const import CONF_PASSWORD, CONF_SCAN_INTERVAL, CONF_USERNAME
 from homeassistant.core import callback
-from homeassistant.helpers import selector
+from homeassistant.helpers import entity_registry as er, selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .account import TokenManager, account_key
@@ -28,6 +29,11 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     MIN_SCAN_INTERVAL,
+)
+from .legacy import (
+    active_legacy_entities,
+    async_adopt_legacy_entities,
+    legacy_entities,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -198,9 +204,60 @@ class EvohomeMultiConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class EvohomeMultiOptionsFlow(OptionsFlowWithReload):
-    """Polling interval and temperature precision."""
+    """Polling interval and temperature precision; taking over evohome entities."""
+
+    def __init__(self) -> None:
+        """Initialise the flow."""
+        self._legacy: list[er.RegistryEntry] = []
 
     async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Offer the settings, and the takeover when there is something to take over."""
+        if self.config_entry.state is ConfigEntryState.LOADED and legacy_entities(
+            self.hass, self.config_entry
+        ):
+            return self.async_show_menu(
+                step_id="init", menu_options=["settings", "adopt_legacy"]
+            )
+        return await self.async_step_settings()
+
+    async def async_step_adopt_legacy(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """List the evohome entities to take over and ask for confirmation."""
+        if user_input is None:
+            self._legacy = legacy_entities(self.hass, self.config_entry)
+            if not self._legacy:
+                return self.async_abort(reason="no_legacy")
+            if active := active_legacy_entities(self.hass, self._legacy):
+                return self.async_abort(
+                    reason="legacy_active",
+                    description_placeholders={"entities": ", ".join(active)},
+                )
+            return self.async_show_form(
+                step_id="adopt_legacy",
+                data_schema=vol.Schema({vol.Required("confirm"): bool}),
+                description_placeholders={
+                    "entities": "\n".join(f"- {e.entity_id}" for e in self._legacy)
+                },
+            )
+
+        if not user_input["confirm"]:
+            return self.async_abort(reason="adopt_cancelled")
+        # Checked again: the evohome integration may have been started meanwhile.
+        if active := active_legacy_entities(self.hass, self._legacy):
+            return self.async_abort(
+                reason="legacy_active",
+                description_placeholders={"entities": ", ".join(active)},
+            )
+        await async_adopt_legacy_entities(self.hass, self.config_entry, self._legacy)
+        return self.async_abort(
+            reason="adopt_done",
+            description_placeholders={"count": str(len(self._legacy))},
+        )
+
+    async def async_step_settings(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Show the options."""
@@ -208,7 +265,7 @@ class EvohomeMultiOptionsFlow(OptionsFlowWithReload):
             return self.async_create_entry(data=user_input)
         options = self.config_entry.options
         return self.async_show_form(
-            step_id="init",
+            step_id="settings",
             data_schema=vol.Schema(
                 {
                     vol.Required(

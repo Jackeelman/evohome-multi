@@ -14,16 +14,13 @@ import probatio as vol
 from homeassistant.components.climate import DOMAIN as CLIMATE_DOMAIN
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
-    ATTR_RESTORED,
     CONF_PASSWORD,
     CONF_SCAN_INTERVAL,
     CONF_USERNAME,
-    STATE_UNKNOWN,
     Platform,
 )
-from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryError
-from homeassistant.helpers import config_validation as cv, entity_registry as er
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.service import async_register_platform_entity_service
 from homeassistant.helpers.typing import ConfigType
 
@@ -40,7 +37,6 @@ from .const import (
     CONF_HIGH_PRECISION,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
-    LEGACY_DOMAIN,
     MIN_SCAN_INTERVAL,
     SERVICE_CLEAR_ZONE_OVERRIDE,
     SERVICE_REFRESH_SYSTEM,
@@ -119,12 +115,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: EvoConfigEntry) -> bool:
         async_release_account(hass, entry.entry_id, entry.data[CONF_USERNAME])
         raise
 
-    try:
-        _async_adopt_legacy_entities(hass, entry, coordinator)
-    except ConfigEntryError:
-        async_release_account(hass, entry.entry_id, entry.data[CONF_USERNAME])
-        raise
-
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
@@ -146,54 +136,3 @@ async def async_remove_entry(hass: HomeAssistant, entry: EvoConfigEntry) -> None
         if e.entry_id != entry.entry_id
     ):
         await token_store(hass, entry.data[CONF_USERNAME]).async_remove()
-
-
-@callback
-def _async_adopt_legacy_entities(
-    hass: HomeAssistant, entry: EvoConfigEntry, coordinator: EvoCoordinator
-) -> None:
-    """Take over the entities of the evohome integration this one replaces.
-
-    Same unique id means the same system or zone, so the entity keeps its
-    entity id, name, area, aliases and history. This works only when the old
-    integration is no longer loaded (removed from configuration.yaml).
-    """
-    from .climate import is_supported_zone, zone_unique_id  # noqa: PLC0415
-
-    unique_ids = set()
-    for tcs in coordinator.systems:
-        unique_ids.add(tcs.id)
-        unique_ids.update(zone_unique_id(z) for z in tcs.zones if is_supported_zone(z))
-
-    registry = er.async_get(hass)
-    legacy = [
-        e
-        for e in registry.entities.values()
-        if e.platform == LEGACY_DOMAIN
-        and e.domain == CLIMATE_DOMAIN
-        and e.unique_id in unique_ids
-        and registry.async_get_entity_id(CLIMATE_DOMAIN, DOMAIN, e.unique_id) is None
-    ]
-
-    active = [
-        e.entity_id
-        for e in legacy
-        if (state := hass.states.get(e.entity_id)) is not None
-        and state.state != STATE_UNKNOWN
-        and not state.attributes.get(ATTR_RESTORED)
-    ]
-    if active:
-        raise ConfigEntryError(
-            translation_domain=DOMAIN,
-            translation_key="legacy_active",
-            translation_placeholders={"entities": ", ".join(sorted(active))},
-        )
-
-    for entity in legacy:
-        if hass.states.get(entity.entity_id) is not None:
-            # The "unavailable" placeholder of the unloaded old integration.
-            hass.states.async_remove(entity.entity_id)
-        registry.async_update_entity_platform(
-            entity.entity_id, DOMAIN, new_config_entry_id=entry.entry_id
-        )
-        _LOGGER.info("%s overgenomen van de evohome-integratie", entity.entity_id)

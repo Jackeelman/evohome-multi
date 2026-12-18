@@ -9,9 +9,36 @@ from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 
 from . import EvoConfigEntry
+from .const import CONF_LOCATION_ID
 
-TO_REDACT = {CONF_PASSWORD, CONF_USERNAME, "postcode", "streetAddress", "city",
-             "latitude", "longitude", "name", "username", "firstname", "lastname"}
+# evohome-async hands the API data over in snake_case, older versions and the
+# raw API use camelCase: both spellings are listed.
+TO_REDACT = {
+    # login
+    CONF_PASSWORD,
+    CONF_USERNAME,
+    # the account holder (locationInfo.locationOwner)
+    "userId",
+    "user_id",
+    "username",
+    "firstname",
+    "lastname",
+    # the address
+    "name",
+    "streetAddress",
+    "street_address",
+    "city",
+    "postcode",
+    "latitude",
+    "longitude",
+    # the location and its gateway hardware
+    CONF_LOCATION_ID,
+    "locationId",
+    "gatewayId",
+    "gateway_id",
+    "mac",
+    "crc",
+}
 
 
 async def async_get_config_entry_diagnostics(
@@ -24,7 +51,7 @@ async def async_get_config_entry_diagnostics(
         "entry": async_redact_data(dict(entry.data), TO_REDACT),
         "options": dict(entry.options),
         "location_config": async_redact_data(location.config, TO_REDACT),
-        "location_status": location.status,
+        "location_status": async_redact_data(location.status, TO_REDACT),
         "high_precision_temps": coordinator.temps,
         "last_update_success": coordinator.last_update_success,
     }
